@@ -103,6 +103,17 @@ jobs:
       - name: Portable unit runner
         run: php tests/run.php
 
+      - name: Cache hit never reads or hashes the original (I/O guard)
+        run: |
+          php tools/io-probe.php build
+          php tools/integration.php setup 0 /tmp/iar-probe
+          php tools/integration.php payload 0 0 /tmp/iar-probe "" probe > /tmp/iar-hit.json
+          php tests/Integration/step.php /tmp/iar-hit.json
+          php tools/io-probe.php reset
+          php tests/Integration/step.php /tmp/iar-hit.json
+          php tools/io-probe.php guard /tmp/iar-probe/photo.jpg
+          php tools/io-probe.php report
+
       - name: Portable coverage (100% gate)
         run: |
           php tools/coverage-portable.php build

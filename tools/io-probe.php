@@ -23,7 +23,12 @@ declare(strict_types=1);
  *   php tests/Integration/step.php /tmp/p.json   # HIT: только этот запрос в отчёте
  *   php tools/io-probe.php report
  *
- * Команды: build | reset | report.
+ * Команды: build | reset | report | guard.
+ *
+ * guard — утверждение политики, а не просто отчёт: завершается с кодом 1,
+ * если на запрос из кеша было чтение или хеширование оригинала. Пример:
+ *
+ *   php tools/io-probe.php guard /tmp/iar-probe/photo.jpg
  */
 
 $root = dirname(__DIR__);
@@ -205,6 +210,102 @@ if ($command === 'report') {
     }
     echo str_repeat('-', 36) . "\n" . str_pad('TOTAL', 26) . array_sum($totals) . "\n";
     echo 'Requests: ' . count($files) . "\n";
+    exit(0);
+}
+
+if ($command === 'guard') {
+    $original = (string) ($argv[2] ?? '');
+    $dir = rtrim((string) ($argv[3] ?? $probeDir . '/hits'), '/');
+
+    if ($original === '') {
+        echo "Usage: php tools/io-probe.php guard <path-to-original> [hits-dir]\n";
+        exit(1);
+    }
+
+    // Чтение содержимого и хеширование: на горячем пути недопустимы.
+    $reads = [
+        'file_get_contents', 'fopen', 'file', 'fread', 'fgets', 'readfile',
+        'getimagesize', 'getimagesizefromstring', 'exif_read_data',
+        'md5_file', 'sha1_file', 'hash_file',
+    ];
+    // Оригинал принадлежит пользователю: движок не имеет права его менять.
+    $writes = ['file_put_contents', 'fwrite', 'touch', 'unlink', 'rename', 'copy', 'chmod', 'chown'];
+    $hashes = ['md5_file', 'sha1_file', 'hash_file'];
+
+    $canonical = realpath($original);
+    $paths = $canonical === false ? [$original] : [$original, $canonical];
+
+    $requests = 0;
+    $traced = 0;
+    $versionChecks = 0;
+    $violations = [];
+
+    foreach (glob($dir . '/*.json') ?: [] as $file) {
+        $requests++;
+        $data = (array) json_decode((string) file_get_contents($file), true);
+        $counts = isset($data['counts']) && is_array($data['counts']) ? $data['counts'] : $data;
+        $trace = isset($data['trace']) && is_array($data['trace']) ? $data['trace'] : null;
+
+        foreach ($hashes as $fn) {
+            if ((int) ($counts[$fn] ?? 0) > 0) {
+                $violations[] = $fn . ' вызван ' . (int) $counts[$fn] . ' раз — хеширование содержимого запрещено';
+            }
+        }
+
+        if ($trace === null) {
+            continue;
+        }
+
+        $traced++;
+        foreach ($trace as $line) {
+            if (preg_match('/^([a-z_0-9]+)\((.*)\)$/i', (string) $line, $m) !== 1) {
+                continue;
+            }
+            [, $fn, $arg] = $m;
+            $fn = strtolower($fn);
+
+            if (!in_array($arg, $paths, true)) {
+                continue;
+            }
+
+            if ($fn === 'stat' || $fn === 'filemtime') {
+                $versionChecks++;
+            }
+            if (in_array($fn, $reads, true)) {
+                $violations[] = $fn . '(оригинал) — чтение содержимого на пути запроса';
+            }
+            if (in_array($fn, $writes, true)) {
+                $violations[] = $fn . '(оригинал) — движок не должен менять оригинал';
+            }
+        }
+    }
+
+    echo 'Оригинал: ' . $original . "\n";
+    echo 'Запросов в замере: ' . $requests . ', из них с трассировкой: ' . $traced . "\n";
+
+    if ($requests === 0 || $traced === 0) {
+        echo "Нет трассировки. Соберите её так:\n";
+        echo "  php tools/io-probe.php build\n";
+        echo "  php tools/integration.php setup 0 /tmp/iar-probe\n";
+        echo "  php tools/integration.php payload 0 0 /tmp/iar-probe \"\" probe > /tmp/hit.json\n";
+        echo "  php tests/Integration/step.php /tmp/hit.json   # MISS: прогрев\n";
+        echo "  php tools/io-probe.php reset\n";
+        echo "  php tests/Integration/step.php /tmp/hit.json   # HIT: замер\n";
+        exit(1);
+    }
+
+    echo 'Проверок версии (stat оригинала): ' . $versionChecks . "\n";
+    echo 'Чтений и хеширований оригинала: ' . count($violations) . "\n";
+
+    if ($violations !== []) {
+        echo "\nНАРУШЕНИЕ ПОЛИТИКИ:\n";
+        foreach (array_unique($violations) as $violation) {
+            echo '  - ' . $violation . "\n";
+        }
+        exit(1);
+    }
+
+    echo "Политика выполнена: версия берётся только из stat, содержимое не читается.\n";
     exit(0);
 }
 

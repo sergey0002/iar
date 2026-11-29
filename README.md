@@ -437,6 +437,7 @@ php tests/legacy-compat.php
 php tests/legacy-version.php
 php tools/version-proof.php   # human-readable before/after table
 php tools/version-cost.php    # cost of the freshness check in microseconds
+php tools/io-probe.php guard /tmp/iar-probe/photo.jpg  # asserts the original is never read
 
 # Measure disk operations on a cache hit
 php tools/io-probe.php build
@@ -467,7 +468,7 @@ wipe → regeneration**, DoS limits, SVG CSP, cache write failures, worker races
 fatal errors, and `aliases.json` routing (precedence, cross-engine parity,
 broken JSON).
 
-Current results: **683 unit tests** (680 passed, 3 skipped — GD without AVIF and two
+Current results: **687 unit tests** (684 passed, 3 skipped — GD without AVIF and two
 `ctime` tests that cannot be reproduced on the WebAssembly filesystem),
 **67 of 67** HTTP scenarios, line coverage **1463/1463 = 100 %**, PHP **7.0 → 8.4**
 with no failures (83–85 policy checks plus 28 version-freshness checks on every version). Reports: [`docs/policies-audit.md`](docs/policies-audit.md)

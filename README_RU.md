@@ -441,6 +441,7 @@ php tests/legacy-compat.php
 php tests/legacy-version.php
 php tools/version-proof.php   # наглядная таблица «до / после»
 php tools/version-cost.php    # цена проверки актуальности в микросекундах
+php tools/io-probe.php guard /tmp/iar-probe/photo.jpg  # запрет чтения оригинала
 
 # Замер обращений к диску на cache hit
 php tools/io-probe.php build
@@ -471,7 +472,7 @@ composer mutation          # Infection, MSI ≥ 90
 гонка воркеров, фатальные ошибки, маршруты из `aliases.json` (приоритеты,
 паритет двух движков, сломанный JSON).
 
-Текущие результаты: **683 юнит-теста** (680 пройден, 3 пропущены — GD без AVIF и два
+Текущие результаты: **687 юнит-тестов** (684 пройден, 3 пропущены — GD без AVIF и два
 теста `ctime`, которые невозможны на файловой системе WebAssembly),
 **67 из 67** HTTP-сценариев, покрытие строк **1463/1463 = 100 %**, PHP **7.0 → 8.4**
 без провалов (83–85 проверок политик + 28 проверок актуальности версии на каждой версии). Отчёты — [`docs/policies-audit.md`](docs/policies-audit.md)

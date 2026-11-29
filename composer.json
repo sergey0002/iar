@@ -53,7 +53,8 @@
             "php tests/legacy-compat.php",
             "php tests/legacy-version.php"
         ],
-        "proof-version": "php tools/version-proof.php"
+        "proof-version": "php tools/version-proof.php",
+        "cost-version": "php tools/version-cost.php"
     },
     "config": {
         "allow-plugins": {

@@ -440,6 +440,7 @@ php tools/coverage-portable.php report 100
 php tests/legacy-compat.php
 php tests/legacy-version.php
 php tools/version-proof.php   # наглядная таблица «до / после»
+php tools/version-cost.php    # цена проверки актуальности в микросекундах
 
 # Замер обращений к диску на cache hit
 php tools/io-probe.php build

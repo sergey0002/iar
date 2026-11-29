@@ -436,6 +436,7 @@ php tools/coverage-portable.php report 100
 php tests/legacy-compat.php
 php tests/legacy-version.php
 php tools/version-proof.php   # human-readable before/after table
+php tools/version-cost.php    # cost of the freshness check in microseconds
 
 # Measure disk operations on a cache hit
 php tools/io-probe.php build

@@ -410,7 +410,7 @@ of quality settings — collisions between `/photo.jpg` and `/www/photo.jpg` are
 The version is per-file version control: a changed original changes the variant name,
 the ETag and the static URL, so a browser cannot show a stale image. All three fields come
 from **one** `stat()` call; file contents are never read on a cache hit.
-Details and a runnable demonstration: [`docs/policies-audit.md` §18](docs/policies-audit.md)
+Details and a runnable demonstration: [`docs/version-control.md`](docs/version-control.md)
 and `php tools/version-proof.php`.
 
 ---
@@ -602,6 +602,7 @@ reported in the `X-Iar-Engine` header.
 - [Project audit](docs/audit.md)
 - [Remediation plan](docs/remediation-plan.md)
 - [Implementation & test report](docs/implementation-report.md)
+- [Per-file version control](docs/version-control.md) (in Russian)
 - [Product policy audit](docs/policies-audit.md)
 - [Path routing: aliases, presets, macros](docs/path-routing.md) (in Russian)
 

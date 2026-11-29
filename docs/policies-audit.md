@@ -14,7 +14,7 @@
 | Политика | Вердикт | Ключевое доказательство |
 | :--- | :---: | :--- |
 | Имя кеш-файла самодостаточно (путь, размеры, версия) | ✅ | `CacheKeyTest` (11), `LegacyTest::testCacheKeyMatches*` |
-| Инвалидация при изменении оригинала | ✅ | интеграция №33, `ApplicationTest::testOriginalChangeRemovesStaleSizes` |
+| Инвалидация при изменении оригинала | ✅ | интеграция №34, `ApplicationTest::testOriginalChangeRemovesStaleSizes` |
 | Реакция на удаление оригинала | ✅ | `LegacyTest::testDeletedOriginalIsReportedAsNotFound`, `cache.php clean --orphans` |
 | Точечная очистка кеша без удаления папки | ✅ | `tools/cache.php`, замер: 3 из 6 файлов удалены, остальные целы |
 | Cache hit без обработки и без хеширования оригинала | ✅ | **11–13 обращений к ФС** (§5: маршруты добавляют 1–3), к оригиналу — те же 3 (`realpath`, `is_file`, `stat`: дата + размер + ctime), чтение — 0 байт |
@@ -81,7 +81,7 @@ photo__300x0_ct10p_m-cover-g-top__72acded3acd45e4c8b6ed680854b8ab1_1795879327-31
 - **хеша содержимого** — это чтение всего оригинала, что прямо запрещено политикой производительности;
 - **абсолютного пути** — он ломал бы перенос папки между серверами; используется относительный путь от `images_base_dir`.
 
-**Проверено:** `CacheKeyTest` (17 тестов, включая коллизию одноимённых файлов в разных каталогах, имена с `[ ]`, `&`, пробелами и кириллицей, формат версии и инвалидацию по размеру/ctime), интеграция №40, №62.
+**Проверено:** `CacheKeyTest` (17 тестов, включая коллизию одноимённых файлов в разных каталогах, имена с `[ ]`, `&`, пробелами и кириллицей, формат версии и инвалидацию по размеру/ctime), интеграция №41, №63.
 Кросс-движковая идентичность имени доказана тестами `LegacyTest::testCacheKeyMatchesMainEngine`, `testCacheKeyMatchesForEveryMode`, `testQualityFingerprintMatchesMainEngine`, `testHashMarkerMatchesMainEngine`, `testEnginesShareTheSameCacheFile` — вариант, созданный одним движком, второй читает как свой (`X-Iar-Cache: hit`).
 
 **Вердикт: выполняется.**
@@ -117,13 +117,13 @@ photo__300x0_ct10p_m-cover-g-top__72acded3acd45e4c8b6ed680854b8ab1_1795879327-31
 - `ApplicationTest::testOriginalChangeRemovesStaleSizes` — после `touch` оригинала остаётся 1 файл нужного размера;
 - `CacheStoreTest::testCleanOldVersionsKeepsCurrentSizes` — 3 актуальных размера живут, 3 устаревших удалены;
 - `LegacyTest::testCurrentSizesCoexist`, `testSelectiveCleanupOfOldVersions`;
-- интеграция №33 (`mtime change invalidates and cleans old variant`), №41 (смена качества), №42 (`cache_invalidation=off`);
+- интеграция №34 (`mtime change invalidates and cleans old variant`), №42 (смена качества), №43 (`cache_invalidation=off`);
 - `ApplicationTest::testReplacedOriginalWithSameMtimeIsRegenerated`, `testCacheFileNameCarriesSizeAndCtime`,
   `testBrowserWithOldEtagGetsFreshImage`, `testStaticModeSkipsVersionCheck`, `testInvalidationOffUsesZeroVersion`;
 - `LegacyTest::testLegacyRebuildsWhenSizeChangesWithSameMtime`, `testLegacyBrowserGetsFreshVersionAfterReplacement`,
   `testLegacyRedirectUrlCarriesVersion`, `testLegacyVersionMatchesMainEngine`;
-- интеграция №62 (подмена с той же датой), №63 (304 → 200 после подмены), №64 (новый URL версии),
-  №65 (`static_mode` как осознанный режим), №66 (то же на движке без зависимостей);
+- интеграция №63 (подмена с той же датой), №64 (304 → 200 после подмены), №65 (новый URL версии),
+  №66 (`static_mode` как осознанный режим), №67 (то же на движке без зависимостей);
 - `tests/legacy-version.php` — 28 проверок на каждой версии PHP 7.0 … 8.4.
 
 **Смена политики, о которой нужно знать:** раньше побитово испорченный оригинал с тем же `mtime`
@@ -144,7 +144,7 @@ photo__300x0_ct10p_m-cover-g-top__72acded3acd45e4c8b6ed680854b8ab1_1795879327-31
 Это осознанное решение: политика «картинка не должна пропасть» относится к **сбоям обработки**, а не к
 удалению ресурса владельцем сайта. Разница зафиксирована в тестах, чтобы её нельзя было случайно поменять.
 
-**Проверено:** `LegacyTest::testDeletedOriginalIsReportedAsNotFound`, интеграция №23, замер `clean --orphans` (удалён ровно 1 файл из 3, остальные целы).
+**Проверено:** `LegacyTest::testDeletedOriginalIsReportedAsNotFound`, интеграция №24, замер `clean --orphans` (удалён ровно 1 файл из 3, остальные целы).
 
 **Вердикт: выполняется** (с явно задокументированной семантикой).
 
@@ -246,7 +246,7 @@ $etag = '"' . md5($key . '.' . $target->cacheExtension()) . '"';
 Замер после введения версии из трёх полей: стоимость `stat` не изменилась, отношение осталось того же порядка.
 
 **Проверено:** `ApplicationTest::testCacheHitDoesNotTouchHugeOriginal` (оригинал на 140 Мп отдаётся из кеша,
-рендер вызван ровно один раз — на прогреве), `testDisabledLoggerCollectsNothing`, интеграция №1, №2.
+рендер вызван ровно один раз — на прогреве), `testDisabledLoggerCollectsNothing`, интеграция №2, №3.
 Изменённый оригинал больше не считается «тем же» — см. §2.
 
 **Вердикт: выполняется.**
@@ -297,7 +297,7 @@ $etag = '"' . md5($key . '.' . $target->cacheExtension()) . '"';
 
 **Проверено:** `ApplicationTest::testEtagIsDerivedFromCacheKey`, `testDifferentSizesHaveDifferentEtags`,
 `LegacyTest::testEtagIsStableAndChangesWithOriginal`, `testNotModifiedOnMatchingEtag`, `testStaticMode*`,
-интеграция №2 (304), №5/№6 (301 и immutable), №7 (no-store), №14 (Vary).
+интеграция №3 (304), №6/№7 (301 и immutable), №8 (no-store), №15 (Vary).
 
 **Вердикт: выполняется.**
 
@@ -324,7 +324,7 @@ $etag = '"' . md5($key . '.' . $target->cacheExtension()) . '"';
 **Проверено:** `BootstrapTest` — 39 тестов, среди них `testFatalErrorServesTheOriginal`, `testFatalErrorWithoutOriginalIsNeutral500`,
 `testFatalFallbackRespectsHead`, `testOriginalFileRejectsNonImage/Traversal/NullByte/MissingAndDirectory/BadDocumentRoot`,
 `testEmergencyLoggerMergesLocalConfig`; `LegacyTest::testShutdownServesOriginalOnFatalError`, `testRunFallsBackOnPhpError`,
-`testFallbackRejectsNonImage`; интеграция №47 (битый оригинал), №48 (неполная установка), №49 (нет `vendor/`).
+`testFallbackRejectsNonImage`; интеграция №48 (битый оригинал), №49 (неполная установка), №50 (нет `vendor/`).
 
 **Вердикт: выполняется.**
 
@@ -346,7 +346,7 @@ $etag = '"' . md5($key . '.' . $target->cacheExtension()) . '"';
 **Проверено:** `ResizeServiceTest::testAnimatedGifKeepsFrames` (число кадров до и после совпадает),
 `testAnimatedGifRefusesWebpConversion`, `testAnimatedGifRefusesPngConversion`, `testAnimatedWebpIsRefused`,
 `testStaticGifConvertsFreely`; `LegacyTest::testAnimatedGifFallsBackToOriginal`, `testAnimatedDetection`;
-интеграция №11 (кадры сохранены), №12 (отказ от lossy-конвертации), №13 (статический GIF).
+интеграция №12 (кадры сохранены), №13 (отказ от lossy-конвертации), №14 (статический GIF).
 
 **Вердикт: выполняется** — изображение не исчезает и не теряет кадры; различие движков задокументировано в README.
 
@@ -420,8 +420,8 @@ CI получил отдельный джоб `legacy` с матрицей 7.0 �
 служебные каталоги и файлы, отдаёт файлы кеша напрямую и ставит им `immutable`.
 
 Дополнительно проверено в этом проходе: если `vendor/` пропал (например, папку скопировали без него),
-картинки продолжают отдаваться — интеграционный сценарий №49 ожидает `200` и `X-Iar-Engine: legacy`,
-а не ошибку. Если пропал и `legacy.php` — нейтральный `500` без раскрытия путей (сценарий №48).
+картинки продолжают отдаваться — интеграционный сценарий №50 ожидает `200` и `X-Iar-Engine: legacy`,
+а не ошибку. Если пропал и `legacy.php` — нейтральный `500` без раскрытия путей (сценарий №49).
 
 **Вердикт: выполняется.**
 
@@ -446,7 +446,7 @@ CI получил отдельный джоб `legacy` с матрицей 7.0 �
 
 **Проверено:** `LoggerTest` (14), `LegacyTest::testLoggingDisabledByDefault`, `testErrorLevelIsSilentOnSuccess`,
 `testInfoLevelLogsHitAndMiss`, `testDebugLevelIncludesParams`, `testErrorLevelLogsFailuresWithReason`,
-`testLogRedactsSensitiveKeysAndNewlines`, `testLogSkipsInvalidUtf8`; интеграция №44–47.
+`testLogRedactsSensitiveKeysAndNewlines`, `testLogSkipsInvalidUtf8`; интеграция №45–48.
 
 **Вердикт: выполняется.**
 
@@ -499,6 +499,7 @@ CI получил отдельный джоб `legacy` с матрицей 7.0 �
 php tests/run.php
 
 # Интеграционные HTTP-сценарии: 67 штук
+# (номера сценариев в документах — с единицы, порядок в tests/Integration/scenarios.php)
 php tools/integration.php run
 
 # Покрытие строк и порог 100 %
@@ -511,7 +512,7 @@ php tools/coverage-portable.php report 100
 php tests/legacy-compat.php
 php tests/legacy-version.php
 
-# Обращения к диску на cache hit (сценарий 0: photo.jpg?w=300)
+# Обращения к диску на cache hit (сценарий 1: photo.jpg?w=300)
 php tools/io-probe.php build
 php tools/integration.php setup 0 /tmp/iar-probe
 php tools/integration.php payload 0 0 /tmp/iar-probe "" probe > /tmp/p.json
@@ -543,20 +544,20 @@ GET-параметров (`/1000/`) или маска одного размер�
 
 | Политика | Как соблюдена | Доказательство |
 | :--- | :--- | :--- |
-| «Положил папку и забыл» | файл лежит рядом с `index.php`, читается сам, регистрация не нужна | `BootstrapTest::testAliasAndServeResizedImage`, сценарий 50 |
-| Старые ссылки не ломаются | реальный файл на диске важнее виртуального маршрута | `PathRouterTest::testRealFileWinsOver*`, сценарий 55 |
-| Совместимость URL API | пресет = те же параметры, кеш-ключ совпадает с query | сценарий 51, `LegacyTest::testLegacyPresetCacheKeyMatchesPlainQuery` |
-| Явный запрос главнее | `?w=` перекрывает пресет, пустое значение считается отсутствующим | `RequestTest::testExplicitQueryWinsOverPathParameters`, сценарий 53 |
-| Один макрос — один параметр | `x-` только ширина, `y-` только высота, 1…6 цифр, ≥ 1 | `PathRouterTest::testMacroSetsExactlyOne*`, сценарий 52 |
-| Только последняя папка | вложенные папки не интерпретируются | `PathRouterTest::testOnlyLastFolderIsInterpreted`, сценарий 54 |
-| Всегда вернуть файл | за псевдонимом оригинал отдаётся телом (`200`), а не редиректом на реальный путь | `ApplicationTest::testAliasedFailureServesOriginalInline`, сценарий 56 |
-| Псевдоним не раскрывает путь | нет `Location` с реальным каталогом; `aliases.json` закрыт в `.htaccess` и в примере nginx | сценарий 56, `.htaccess` |
-| Сломанный JSON не ломает картинки | маршруты выключаются, причина в логе (`stage: aliases`) | `BootstrapTest::testBrokenAliasesJson*`, сценарий 58 |
+| «Положил папку и забыл» | файл лежит рядом с `index.php`, читается сам, регистрация не нужна | `BootstrapTest::testAliasAndServeResizedImage`, сценарий 51 |
+| Старые ссылки не ломаются | реальный файл на диске важнее виртуального маршрута | `PathRouterTest::testRealFileWinsOver*`, сценарий 56 |
+| Совместимость URL API | пресет = те же параметры, кеш-ключ совпадает с query | сценарий 52, `LegacyTest::testLegacyPresetCacheKeyMatchesPlainQuery` |
+| Явный запрос главнее | `?w=` перекрывает пресет, пустое значение считается отсутствующим | `RequestTest::testExplicitQueryWinsOverPathParameters`, сценарий 54 |
+| Один макрос — один параметр | `x-` только ширина, `y-` только высота, 1…6 цифр, ≥ 1 | `PathRouterTest::testMacroSetsExactlyOne*`, сценарий 53 |
+| Только последняя папка | вложенные папки не интерпретируются | `PathRouterTest::testOnlyLastFolderIsInterpreted`, сценарий 55 |
+| Всегда вернуть файл | за псевдонимом оригинал отдаётся телом (`200`), а не редиректом на реальный путь | `ApplicationTest::testAliasedFailureServesOriginalInline`, сценарий 57 |
+| Псевдоним не раскрывает путь | нет `Location` с реальным каталогом; `aliases.json` закрыт в `.htaccess` и в примере nginx | сценарий 57, `.htaccess` |
+| Сломанный JSON не ломает картинки | маршруты выключаются, причина в логе (`stage: aliases`) | `BootstrapTest::testBrokenAliasesJson*`, сценарий 59 |
 | Аварийный путь тоже понимает маршруты | `Bootstrap::emergencyRouter()`, `iar_legacy_fallback()` | `BootstrapTest::testEmergencyFallbackServesAliasedOriginal` |
 | Нет выхода за корень оригиналов | `..`, `.`, NUL, схемы, буквы дисков отбрасываются при загрузке | `PathRouterTest::testUnsafe*`, `LegacyTest::testLegacyRejectsSchemes*` |
 | Гарантия PHP 7+ | тот же разбор на синтаксисе PHP 7.0, паритет с основным движком | `LegacyTest::testLegacyRouterMatchesMainEngine`, `tests/legacy-compat.php` (83–85 проверок), `tests/legacy-version.php` (28) |
 | Cache hit остаётся мгновенным | +1…3 обращения к ФС, чтения оригинала нет | §5, таблица стоимости маршрутов |
-| Оба движка делят кеш | ключ строится из итоговых пути и параметров | сценарий 61 |
+| Оба движка делят кеш | ключ строится из итоговых пути и параметров | сценарий 62 |
 
 **Что изменилось в коде:**
 
@@ -569,7 +570,7 @@ GET-параметров (`/1000/`) или маска одного размер�
 | Тот же разбор на PHP 7.0 | `legacy.php` |
 | Ключ конфига и пример | `src/Config.php`, `config.php`, `aliases.json` |
 | Защита карты каталогов от HTTP | `.htaccess`, пример nginx в README |
-| Тесты и сценарии | `tests/Unit/PathRouterTest.php` (70), `RequestTest`, `ApplicationTest`, `BootstrapTest`, `LegacyTest`, `tests/legacy-compat.php`, 12 новых сценариев |
+| Тесты и сценарии | `tests/Unit/PathRouterTest.php` (70), `RequestTest`, `ApplicationTest`, `BootstrapTest`, `LegacyTest`, `tests/legacy-compat.php`, 12 новых сценариев (№51–62) |
 
 **Честные оговорки:** псевдоним — только префикс каталога (без регулярных выражений);
 пресет не может менять имя файла или настройки движка; макрос задаёт одно измерение;
@@ -579,6 +580,9 @@ GET-параметров (`/1000/`) или маска одного размер�
 ---
 
 ## 18. Версия каждого файла: браузер всегда получает актуальную картинку
+
+Подробный разбор с таблицами и командами — в отдельном документе
+[`docs/version-control.md`](version-control.md). Ниже — краткая выжимка.
 
 **Формулировка пользователя:** «докажи, что при изменении оригинала кеш пересобирается сразу,
 и что в браузер всегда уходит текущая версия — нужен контроль версий по каждому файлу».
@@ -671,7 +675,7 @@ ETag устарел (после подмены)  200     miss   120x120    84345
 | :--- | :--- |
 | Юнит-тесты ключа | `CacheKeyTest` — 17 тестов: формат версии, нули, инвалидация по весу и по `ctime`, стабильность ключа |
 | Юнит-тесты движков | `ApplicationTest` (76) и `LegacyTest` (153): паритет версии, пересборка при том же `mtime`, `304 → 200`, новый `Location`, `static_mode`, `invalidation=off` |
-| HTTP-сценарии | №62–66 из 67: подмена с той же датой, поведение браузера, смена URL, `static_mode`, то же на движке без зависимостей |
+| HTTP-сценарии | №63–67 из 67: подмена с той же датой, поведение браузера, смена URL, `static_mode`, то же на движке без зависимостей |
 | PHP 7.0 … 8.4 | `tests/legacy-version.php` — 28 проверок на каждой из 10 версий, 0 провалов |
 | Демонстрация | `tools/version-proof.php` — таблица «до / после», код возврата 1 при расхождении |
 | Цена | `tools/io-probe.php`: к оригиналу по-прежнему 3 обращения (`realpath`, `is_file`, `stat`), содержимое не читается |

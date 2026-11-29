@@ -35,7 +35,7 @@ function iar_probe_functions(): array
 {
     return [
         // stat-вызовы (дешёвые, но их количество важно)
-        'filemtime', 'filesize', 'is_file', 'is_dir', 'file_exists', 'realpath', 'stat', 'lstat',
+        'filemtime', 'filesize', 'filectime', 'is_file', 'is_dir', 'file_exists', 'realpath', 'stat', 'lstat',
         'is_readable', 'is_writable', 'filetype', 'fileperms',
         // чтение содержимого (дорого)
         'file_get_contents', 'fopen', 'readfile', 'file', 'fread', 'fgets',

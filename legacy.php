@@ -681,15 +681,46 @@ if (!function_exists('iar_legacy_run')) {
         return $suffix;
     }
 
-    function iar_legacy_key($source, $cfg, $params, $mtime)
+    function iar_legacy_key($source, $cfg, $params, $mtime, $size = 0, $ctime = 0)
     {
         return pathinfo($source, PATHINFO_FILENAME)
             . '__' . $params['width'] . 'x' . $params['height']
             . iar_legacy_crop_suffix($params['crop'])
             . iar_legacy_mode_suffix($params)
             . '__' . md5(iar_legacy_relative($source, $cfg['base']))
-            . '_' . $mtime
+            . '_' . iar_legacy_version($mtime, $size, $ctime)
             . iar_legacy_fingerprint($cfg);
+    }
+
+    /**
+     * Метка версии оригинала: mtime-размер-ctime. Формат обязан совпадать
+     * с App\Infrastructure\CacheKey::version() — кеш общий на два движка.
+     */
+    function iar_legacy_version($mtime, $size = 0, $ctime = 0)
+    {
+        $version = (string) $mtime;
+        if ($size > 0) {
+            $version .= '-' . $size;
+        }
+        if ($ctime > 0) {
+            $version .= '-' . $ctime;
+        }
+
+        return $version;
+    }
+
+    /**
+     * Версия оригинала одним stat(): дата, размер в байтах, ctime.
+     * Содержимое не читается — мгновенный cache hit сохраняется.
+     */
+    function iar_legacy_stat($source)
+    {
+        $stat = @stat($source);
+        if ($stat === false) {
+            return array(0, 0, 0);
+        }
+
+        return array((int) $stat['mtime'], (int) $stat['size'], (int) $stat['ctime']);
     }
 
     function iar_legacy_hash_marker($source, $base)
@@ -812,18 +843,18 @@ if (!function_exists('iar_legacy_run')) {
             return iar_legacy_error_response($e, $head);
         }
 
-        $mtime = ($cfg['static_mode'] || $cfg['cache_invalidation'] !== 'mtime')
-            ? 0
-            : (int) @filemtime($source);
+        list($mtime, $size, $ctime) = ($cfg['static_mode'] || $cfg['cache_invalidation'] !== 'mtime')
+            ? array(0, 0, 0)
+            : iar_legacy_stat($source);
 
-        $key = iar_legacy_key($source, $cfg, $params, $mtime);
+        $key = iar_legacy_key($source, $cfg, $params, $mtime, $size, $ctime);
         $ext = iar_legacy_cache_ext($target);
         $cachePath = $cfg['cache_dir'] . DIRECTORY_SEPARATOR . $key . '.' . $ext;
 
         $hit = !$cfg['disable_cache'] && is_file($cachePath);
         if (!$hit) {
             try {
-                $hit = !iar_legacy_generate($source, $sourceExt, $cachePath, $key, $params, $target, $cfg, $mtime);
+                $hit = !iar_legacy_generate($source, $sourceExt, $cachePath, $key, $params, $target, $cfg, $mtime, null, $size, $ctime);
             } catch (IarLegacyError $e) {
                 if ($e->status() < 500) {
                     return iar_legacy_error_response($e, $head);
@@ -960,7 +991,7 @@ if (!function_exists('iar_legacy_run')) {
     // =====================================================================
 
     /** @return bool true — файл создан этим запросом, false — уже существовал. */
-    function iar_legacy_generate($source, $sourceExt, $cachePath, $key, $params, $target, $cfg, $mtime, $renderer = null)
+    function iar_legacy_generate($source, $sourceExt, $cachePath, $key, $params, $target, $cfg, $mtime, $renderer = null, $size = 0, $ctime = 0)
     {
         iar_legacy_ensure_dir($cfg['cache_dir']);
 
@@ -970,7 +1001,7 @@ if (!function_exists('iar_legacy_run')) {
                 pathinfo($source, PATHINFO_FILENAME) . '__',
                 iar_legacy_hash_marker($source, $cfg['base']),
                 basename($cachePath),
-                $mtime . iar_legacy_fingerprint($cfg) . '.'
+                iar_legacy_version($mtime, $size, $ctime) . iar_legacy_fingerprint($cfg) . '.'
             );
         }
 

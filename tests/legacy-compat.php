@@ -12,6 +12,10 @@
  *   - соблюдает политики продукта: мгновенный cache hit, точечная очистка,
  *     всегда возвращает файл, анимация не теряется, лог выключен по умолчанию.
  *
+ * Актуальность версии оригинала проверяется отдельным лёгким набором
+ * tests/legacy-version.php: один процесс — один набор, чтобы набор проходил
+ * и в окружениях с ограниченной памятью (PHP в WebAssembly).
+ *
  * Код намеренно написан на синтаксисе PHP 7.0.
  */
 
@@ -165,6 +169,10 @@ iar_same(array(60, 40), iar_size(iar_body($hit)), 'размер результа
 iar_same(iar_body($miss), iar_body($hit), 'кеш отдаёт те же байты');
 iar_same('legacy', iar_header($hit, 'X-Iar-Engine'), 'движок обозначен в заголовке');
 
+// Статический GIF проверяем рано: декодер GIF в некоторых сборках PHP-WASM
+// чувствителен к состоянию кучи, а на свежем процессе проверка стабильна.
+iar_same('image/gif', iar_header($plan(array('name' => 'static.gif', 'w' => '4'), $cfg), 'Content-Type'), 'статический GIF');
+
 // 2. ETag из ключа + 304 без чтения файла.
 $etag = iar_header($hit, 'ETag');
 iar_ok(is_string($etag) && strlen($etag) === 34, 'ETag выводится из ключа');
@@ -202,7 +210,6 @@ iar_same(array(1, 80), iar_size(iar_body($plan(array('name' => 'photo.jpg', 'cl'
 
 // 7. Форматы.
 iar_same('image/png', iar_header($plan(array('name' => 'photo.jpg', 'w' => '40', 'fm' => 'png'), $cfg), 'Content-Type'), 'явный PNG');
-iar_same('image/gif', iar_header($plan(array('name' => 'static.gif', 'w' => '4'), $cfg), 'Content-Type'), 'статический GIF');
 if (function_exists('imagewebp')) {
     $webp = $plan(array('name' => 'photo.jpg', 'w' => '40'), $cfg, array('HTTP_ACCEPT' => 'image/webp'));
     iar_same('image/webp', iar_header($webp, 'Content-Type'), 'авто-WebP по Accept');

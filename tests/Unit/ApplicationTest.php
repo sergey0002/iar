@@ -15,6 +15,7 @@ use App\Http\PathRouter;
 use App\Http\Request;
 use App\Infrastructure\CacheStore;
 use App\Tests\Support\Factory;
+use App\Tests\Support\Fixtures;
 use App\Tests\Support\FaultyCacheStore;
 use App\Tests\Support\FakeResizer;
 use App\Tests\Support\SpyLogger;
@@ -742,7 +743,7 @@ final class ApplicationTest extends TestCase
     }
 
     /** Оригинал побитово испорчен, но вариант в кеше есть — отдаём вариант. */
-    public function testCacheHitSurvivesCorruptedOriginal(): void
+    public function testCorruptedOriginalIsANewVersion(): void
     {
         $app = $this->app();
         $this->handle($app, ['w' => '100']);
@@ -752,9 +753,17 @@ final class ApplicationTest extends TestCase
         touch($this->site . '/photo.jpg', $mtime);
         clearstatcache();
 
-        $sapi = $this->handle($app, ['w' => '100']);
-        self::assertSame(200, $sapi->status);
-        self::assertSame('hit', $sapi->headerValue('X-Iar-Cache'));
+        // Политика актуальности важнее «отдать хоть что-то из кеша»: файл
+        // изменился (размер другой) → это новая версия, вариант пересобирается.
+        // Если пересборка невозможна — отдаём оригинал с явной причиной.
+        $resizer = new FakeResizer();
+        $resizer->failure = 'decoder exploded';
+        $sapi = $this->handle($this->app([], $resizer), ['w' => '100']);
+
+        self::assertSame(1, $resizer->calls);
+        self::assertSame(302, $sapi->status);
+        self::assertSame('original', $sapi->headerValue('X-Iar-Fallback'));
+        self::assertSame('decoder exploded', $this->logger->lastContext()['reason'] ?? null);
     }
 
     /** ETag выводится из ключа: он стабилен и меняется вместе с оригиналом. */
@@ -918,5 +927,126 @@ final class ApplicationTest extends TestCase
         self::assertSame(200, $sapi->status);
         self::assertSame('image/svg+xml', $sapi->headerValue('Content-Type'));
         self::assertNotNull($sapi->headerValue('Content-Security-Policy'));
+    }
+
+    // -----------------------------------------------------------------
+    // Актуальность версии: размер в байтах ловит подмену с той же датой
+    // -----------------------------------------------------------------
+
+    /** cp -p / rsync --times сохраняют mtime — размер обязан инвалидировать кеш. */
+    public function testReplacedOriginalWithSameMtimeIsRegenerated(): void
+    {
+        $app = $this->app();
+        $file = $this->site . '/photo.jpg';
+        $before = $this->handle($app, ['w' => '300']);
+        $mtime = (int) filemtime($file);
+
+        Fixtures::square($file, 600);
+        touch($file, $mtime);
+        clearstatcache();
+
+        $resizer = new FakeResizer('NEW-BYTES');
+        $after = $this->handle($this->app([], $resizer), ['w' => '300']);
+
+        self::assertSame(200, $after->status);
+        self::assertSame('miss', $after->headerValue('X-Iar-Cache'));
+        self::assertSame('NEW-BYTES', $after->body);
+        self::assertNotSame($before->headerValue('ETag'), $after->headerValue('ETag'));
+        self::assertSame(1, $resizer->calls);
+        self::assertCount(1, glob($this->site . '/cache/photo__300x0*') ?: []);
+    }
+
+    /** Размер варианта заложен в имя: URL версии меняется вместе с оригиналом. */
+    public function testCacheFileNameCarriesSizeAndCtime(): void
+    {
+        $this->handle($this->app(), ['w' => '150']);
+        $files = glob($this->site . '/cache/photo__150x0*') ?: [];
+        self::assertCount(1, $files);
+
+        $stat = stat($this->site . '/photo.jpg');
+        $version = $stat['mtime'] . '-' . $stat['size'] . '-' . $stat['ctime'];
+        self::assertStringContainsString('_' . $version, basename($files[0]));
+    }
+
+    /** Тот же размер и та же дата, но другая запись файла: ctime спасает. */
+    public function testSameSizeReplacementIsCaughtByCtime(): void
+    {
+        $file = $this->site . '/blob.png';
+        $bytes = (string) file_get_contents($this->site . '/small.png');
+        file_put_contents($file, $bytes);
+        clearstatcache();
+        $stat = stat($file);
+        $this->handle($this->app(), ['name' => 'blob.png', 'w' => '20']);
+
+        $other = substr($bytes, 0, -1) . chr((ord($bytes[strlen($bytes) - 1]) + 1) % 256);
+        file_put_contents($file, $other);
+        touch($file, (int) $stat['mtime']);
+        clearstatcache();
+        if ((int) stat($file)['ctime'] === (int) $stat['ctime']) {
+            sleep(1);
+            file_put_contents($file, $other);
+            touch($file, (int) $stat['mtime']);
+            clearstatcache();
+        }
+        if ((int) stat($file)['ctime'] === (int) $stat['ctime']) {
+            self::markTestSkipped('ФС не отличает ctime от mtime (эмуляция); защита проверена в CacheKeyTest.');
+        }
+
+        $resizer = new FakeResizer('FRESH');
+        $after = $this->handle($this->app([], $resizer), ['name' => 'blob.png', 'w' => '20']);
+
+        self::assertSame(strlen($bytes), strlen($other));
+        self::assertSame('miss', $after->headerValue('X-Iar-Cache'));
+        self::assertSame('FRESH', $after->body);
+    }
+
+    /** Браузер со старым ETag обязан получить новое тело, а не 304. */
+    public function testBrowserWithOldEtagGetsFreshImage(): void
+    {
+        $app = $this->app();
+        $file = $this->site . '/photo.jpg';
+        $first = $this->handle($app, ['w' => '120']);
+        $etag = (string) $first->headerValue('ETag');
+
+        $notModified = $this->handle($app, ['w' => '120'], ['HTTP_IF_NONE_MATCH' => $etag]);
+        self::assertSame(304, $notModified->status);
+
+        $mtime = (int) filemtime($file);
+        Fixtures::square($file, 600);
+        touch($file, $mtime);
+        clearstatcache();
+
+        $fresh = $this->handle($this->app([], new FakeResizer('FRESH-BODY')), ['w' => '120'], ['HTTP_IF_NONE_MATCH' => $etag]);
+
+        self::assertSame(200, $fresh->status);
+        self::assertSame('FRESH-BODY', $fresh->body);
+        self::assertNotSame($etag, $fresh->headerValue('ETag'));
+    }
+
+    /** Режим static_mode осознанно не проверяет версию — вариант вечный. */
+    public function testStaticModeSkipsVersionCheck(): void
+    {
+        $app = $this->app(['static_mode' => true]);
+        $file = $this->site . '/photo.jpg';
+        $this->handle($app, ['w' => '160']);
+        $mtime = (int) filemtime($file);
+        Fixtures::square($file, 600);
+        touch($file, $mtime);
+        clearstatcache();
+
+        $after = $this->handle($app, ['w' => '160']);
+
+        self::assertSame('hit', $after->headerValue('X-Iar-Cache'));
+        self::assertSame('public, max-age=31536000, immutable', $after->headerValue('Cache-Control'));
+    }
+
+    /** cache_invalidation=off: версия в имени нулевая, кеш вечный. */
+    public function testInvalidationOffUsesZeroVersion(): void
+    {
+        $this->handle($this->app(['cache_invalidation' => 'off']), ['w' => '170']);
+        $files = glob($this->site . '/cache/photo__170x0*') ?: [];
+
+        self::assertCount(1, $files);
+        self::assertStringContainsString('_0_', basename($files[0]));
     }
 }

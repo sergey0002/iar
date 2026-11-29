@@ -57,6 +57,16 @@ final class Fixtures
         clearstatcache();
     }
 
+    /**
+     * Перезаписать файл другим изображением (квадрат вместо 3:2) — тест
+     * инвалидации: меняется и содержимое, и размер в байтах.
+     */
+    public static function square(string $path, int $size = 600): void
+    {
+        self::solid($path, $size, $size, 20, 60, 200);
+        clearstatcache();
+    }
+
     private static function mkdir(string $dir): void
     {
         if (!is_dir($dir)) {

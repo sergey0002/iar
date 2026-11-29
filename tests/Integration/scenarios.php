@@ -13,13 +13,15 @@ declare(strict_types=1);
  *
  * Ключи ожиданий:
  *   status, headers, headers_absent, header_present, header_contains, header_matches,
- *   header_same_as_previous, body (empty|nonempty), body_contains,
+ *   header_same_as_previous, header_differs_from_previous, body (empty|nonempty), body_contains,
  *   body_not_contains, body_equals_source, body_differs_from_previous,
  *   image_size, cache_files, log_dir_exists, log_lines, log_contains.
  * Ключи шага: get, server, action, use_previous_etag.
- * Действия: wipe_cache, touch_source, lower_quality, break_vendor.
+ * Действия: wipe_cache, touch_source, replace_source_same_mtime, lower_quality,
+ *           break_vendor, break_engine.
  * requires: '' | 'webp' | 'avif' | 'imagick' — сценарий пропускается без расширения.
  * aliases: содержимое aliases.json площадки (массив или сырая строка).
+ * engine: 'legacy' — все шаги сценария идут через движок без зависимостей.
  */
 
 /** @param array<string,mixed>|string $aliases содержимое aliases.json (массив или сырой текст) */
@@ -29,8 +31,16 @@ $scenario = static function (
     array $config = [],
     string $requires = '',
     array|string $aliases = [],
+    string $engine = '',
 ): array {
-    return ['name' => $name, 'config' => $config, 'steps' => $steps, 'requires' => $requires, 'aliases' => $aliases];
+    return [
+        'name' => $name,
+        'config' => $config,
+        'steps' => $steps,
+        'requires' => $requires,
+        'aliases' => $aliases,
+        'engine' => $engine,
+    ];
 };
 
 $step = static function (array $get, array $expect, array $server = [], ?string $action = null, bool $etag = false): array {
@@ -521,4 +531,77 @@ return [
             'header_same_as_previous' => ['ETag' => 'ETag'],
         ], [], 'break_vendor'),
     ], [], '', ['presets' => ['thumb' => ['w' => 240]]]),
+
+    // -----------------------------------------------------------------
+    // Актуальность версии: оригинал подменили, браузер обязан получить новое
+    // -----------------------------------------------------------------
+
+    $scenario('replaced original with preserved mtime is regenerated', [
+        $step(['name' => 'photo.jpg', 'w' => '300'], [
+            'status' => 200,
+            'image_size' => [300, 200],
+            'headers' => ['X-Iar-Cache' => 'miss'],
+        ]),
+        $step(['name' => 'photo.jpg', 'w' => '300'], [
+            'status' => 200,
+            'image_size' => [300, 300],
+            'headers' => ['X-Iar-Cache' => 'miss'],
+            'header_differs_from_previous' => ['ETag' => 'ETag'],
+            'body_differs_from_previous' => true,
+            'cache_files' => ['prefix' => 'photo__300x0', 'count' => 1],
+        ], [], 'replace_source_same_mtime'),
+    ]),
+
+    $scenario('browser revalidation serves the fresh version after replacement', [
+        $step(['name' => 'photo.jpg', 'w' => '240'], ['status' => 200, 'image_size' => [240, 160]]),
+        $step(['name' => 'photo.jpg', 'w' => '240'], [
+            'status' => 304,
+            'body' => 'empty',
+            'header_same_as_previous' => ['ETag' => 'ETag'],
+        ], [], null, true),
+        $step(['name' => 'photo.jpg', 'w' => '240'], [
+            'status' => 200,
+            'image_size' => [240, 240],
+            'header_differs_from_previous' => ['ETag' => 'ETag'],
+        ], [], 'replace_source_same_mtime', true),
+    ]),
+
+    $scenario('redirect to cache points to a new version url', [
+        $step(['name' => 'photo.jpg', 'w' => '260'], [
+            'status' => 302,
+            'header_present' => ['Location'],
+            'headers' => ['Cache-Control' => 'no-cache'],
+        ]),
+        $step(['name' => 'photo.jpg', 'w' => '260'], [
+            'status' => 302,
+            'headers' => ['Cache-Control' => 'no-cache'],
+            'header_differs_from_previous' => ['Location' => 'Location'],
+        ], [], 'replace_source_same_mtime'),
+    ], ['redirect_to_cache' => true]),
+
+    $scenario('static mode is opt-in and skips version checks', [
+        $step(['name' => 'photo.jpg', 'w' => '270'], [
+            'status' => 200,
+            'headers' => ['Cache-Control' => 'public, max-age=31536000, immutable'],
+        ]),
+        $step(['name' => 'photo.jpg', 'w' => '270'], [
+            'status' => 200,
+            'headers' => ['X-Iar-Cache' => 'hit'],
+            'header_same_as_previous' => ['ETag' => 'ETag'],
+        ], [], 'replace_source_same_mtime'),
+    ], ['static_mode' => true]),
+
+    $scenario('dependency-free engine also rebuilds on preserved mtime', [
+        $step(['name' => 'photo.jpg', 'w' => '300'], [
+            'status' => 200,
+            'headers' => ['X-Iar-Engine' => 'legacy'],
+            'image_size' => [300, 200],
+        ]),
+        $step(['name' => 'photo.jpg', 'w' => '300'], [
+            'status' => 200,
+            'headers' => ['X-Iar-Engine' => 'legacy', 'X-Iar-Cache' => 'miss'],
+            'image_size' => [300, 300],
+            'header_differs_from_previous' => ['ETag' => 'ETag'],
+        ], [], 'replace_source_same_mtime'),
+    ], [], '', [], 'legacy'),
 ];

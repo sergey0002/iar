@@ -291,10 +291,10 @@ return [
     // === Optimization & Caching ===
     'lossless'           => false,    // true = maximum quality mode (quality 100)
     'auto_format'        => true,     // Auto-select WebP/AVIF by Accept header
-    'cache_invalidation' => 'mtime',  // 'mtime' (by source mtime) | 'off' (eternal cache)
+    'cache_invalidation' => 'mtime',  // 'mtime' (source date + byte size + ctime) | 'off' (eternal cache)
     'cache_auto_clean'   => true,     // Delete old cache versions on source update
     'redirect_to_cache'  => true,     // true = 302/301 redirect to cached file (fastest)
-    'static_mode'        => false,    // true = skip mtime check, serve cache blindly (301)
+    'static_mode'        => false,    // true = skip the version check, serve cache blindly (301)
     'disable_cache'      => false,    // true = disable cache (always regenerate, for dev)
     'cache_key_config_hash' => true, // quality changes invalidate the cache
 
@@ -326,10 +326,10 @@ return [
 | `default_gravity` | `center` / ... | Default crop anchor for `cover` mode when `g` is not provided. |
 | `lossless` | bool | `true` = maximum quality for all formats (JPEG/WebP/AVIF quality=100, PNG no compression). |
 | `auto_format` | bool | Automatically serve WebP / AVIF if the browser supports it via `Accept`. |
-| `cache_invalidation` | `mtime` / `off` | `mtime` — regenerate cache when source file changes. `off` — eternal cache. |
+| `cache_invalidation` | `mtime` / `off` | `mtime` — regenerate cache when the source changes: version = date + byte size + `ctime`, all from a single `stat()`. `off` — eternal cache. |
 | `cache_auto_clean` | bool | Delete old cache versions when the source file is updated. |
 | `redirect_to_cache` | bool | `true` = PHP issues a 302/301 redirect to the cached static file. `false` = stream via PHP. |
-| `static_mode` | bool | `true` = skip `filemtime` checks entirely (maximum I/O savings). Uses 301 redirect. Best for assets that never change. |
+| `static_mode` | bool | `true` = skip the version check entirely (maximum I/O savings). Uses 301 redirect. Best for assets that never change. |
 | `disable_cache` | bool | `true` = disable all caching (always regenerate). Sends `no-cache` headers. **For development only.** |
 | `images_base_dir` | path | Root directory for originals. Requests outside this directory return 403. |
 | `allowed_extensions` | array | Whitelist of allowed extensions. Everything else returns 403. |
@@ -346,8 +346,8 @@ return [
 
 | Mode | Config | Behavior | Best For |
 | :--- | :--- | :--- | :--- |
-| **Normal** | defaults | mtime check + 302 redirect | Changing assets |
-| **Static** | `static_mode: true` | No mtime check + 301 redirect | Immutable assets |
+| **Normal** | defaults | version check (date + size + ctime) + 302 redirect | Changing assets |
+| **Static** | `static_mode: true` | No version check + 301 redirect | Immutable assets |
 | **Dev** | `disable_cache: true` | Always regenerate, no redirect | Development |
 
 ---
@@ -365,7 +365,7 @@ return [
 | **Cache Redirect** | PHP redirects to the static cached file for Apache to serve directly. |
 | **Static Mode** | Zero I/O overhead mode for immutable assets. |
 | **Dev Mode** | `disable_cache` for always-fresh results during development. |
-| **Cache Invalidation** | Automatic when the source file changes (by `mtime`). |
+| **Cache Invalidation** | Automatic when the source changes: date + byte size + `ctime` in the cache file name. Catches replacements that keep the old timestamp (`cp -p`, `rsync --times`). |
 | **ETag / 304** | Full browser caching protocol support. |
 | **Progressive JPEG** | Smooth top-to-bottom loading experience. |
 | **Smart PNG Indexed** | Automatic palette mode for small PNG (30–70% savings). |
@@ -399,13 +399,19 @@ index.php            thin entry point (dependencies + bootstrap)
     └── App\Http\Response → SapiInterface (NativeSapi in prod, TestSapi in tests)
 ```
 
-Flow: `resolveSource` (realpath + whitelist) → params → target format → `mtime`
-→ cache key → file exists? serve : lock → generate → atomic publish → serve
+Flow: `resolveSource` (realpath + whitelist) → params → target format → source version
+(`stat`: date + byte size + ctime) → cache key → file exists? serve : lock → generate → atomic publish → serve
 (or redirect to the static file).
 
 The cache key includes the **full relative path** of the source, dimensions,
-mode, gravity, crop, `mtime` and a fingerprint of quality settings — collisions
-between `/photo.jpg` and `/www/photo.jpg` are no longer possible.
+mode, gravity, crop, the **source version** (`{mtime}-{size}-{ctime}`) and a fingerprint
+of quality settings — collisions between `/photo.jpg` and `/www/photo.jpg` are no longer possible.
+
+The version is per-file version control: a changed original changes the variant name,
+the ETag and the static URL, so a browser cannot show a stale image. All three fields come
+from **one** `stat()` call; file contents are never read on a cache hit.
+Details and a runnable demonstration: [`docs/policies-audit.md` §18](docs/policies-audit.md)
+and `php tools/version-proof.php`.
 
 ---
 
@@ -428,6 +434,8 @@ php tools/coverage-portable.php report 100
 
 # Compatibility with PHP 7.0 … 8.4 (no composer, no PHPUnit)
 php tests/legacy-compat.php
+php tests/legacy-version.php
+php tools/version-proof.php   # human-readable before/after table
 
 # Measure disk operations on a cache hit
 php tools/io-probe.php build
@@ -458,9 +466,10 @@ wipe → regeneration**, DoS limits, SVG CSP, cache write failures, worker races
 fatal errors, and `aliases.json` routing (precedence, cross-engine parity,
 broken JSON).
 
-Current results: **663 unit tests** (662 passed, 1 skipped — GD without AVIF),
-**62 of 62** HTTP scenarios, line coverage **1449/1449 = 100 %**, PHP **7.0 → 8.4**
-with no failures. Reports: [`docs/policies-audit.md`](docs/policies-audit.md)
+Current results: **683 unit tests** (680 passed, 3 skipped — GD without AVIF and two
+`ctime` tests that cannot be reproduced on the WebAssembly filesystem),
+**67 of 67** HTTP scenarios, line coverage **1463/1463 = 100 %**, PHP **7.0 → 8.4**
+with no failures (83–85 policy checks plus 28 version-freshness checks on every version). Reports: [`docs/policies-audit.md`](docs/policies-audit.md)
 and [`docs/implementation-report.md`](docs/implementation-report.md).
 
 ---
@@ -527,7 +536,7 @@ No warm-up is needed: the next request to a URL rebuilds the variant.
 | `500 IAR installation is incomplete` | neither `vendor/` nor `legacy.php` present | unpack the whole IAR folder |
 | `500 Configuration error.` | bad `images_base_dir` or value type | check `config.php`; the error is intentionally explicit |
 | `302` to the original instead of a thumbnail (`X-Iar-Fallback: original`) | GD could not process the file, or conversion would drop animation frames | set `logging => true` and read `reason` in `log/` |
-| `X-Iar-Cache: miss` on every request | `disable_cache => true` or the original keeps changing | check the config and the original's mtime |
+| `X-Iar-Cache: miss` on every request | `disable_cache => true` or the original keeps changing | check the config, the original's timestamp and size |
 | `413` | source exceeds `max_input_megapixels` / `max_input_bytes` | shrink the source or raise the limit |
 | Photo rotated incorrectly | `ext-exif` missing | install `php-exif` |
 | SVG not rasterized | `ext-imagick` missing | install `php-imagick` or serve SVG as is |

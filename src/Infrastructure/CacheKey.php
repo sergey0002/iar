@@ -22,6 +22,8 @@ final class CacheKey
         ResizeParams $params,
         int $mtime,
         string $qualityFingerprint = '',
+        int $size = 0,
+        int $ctime = 0,
     ): string {
         $relative = self::relativePath($filePath, $baseDir);
         $hash = md5($relative);
@@ -32,8 +34,32 @@ final class CacheKey
             . ($params->crop !== null ? $params->crop->suffix() : '')
             . $params->modeSuffix()
             . '__' . $hash
-            . '_' . $mtime
+            . '_' . self::version($mtime, $size, $ctime)
             . $qualityFingerprint;
+    }
+
+    /**
+     * Метка версии оригинала в имени кеш-файла: mtime-размер-ctime.
+     *
+     * Одного mtime недостаточно: cp -p, rsync --times и восстановление из
+     * бэкапа сохраняют дату, и браузер получал бы старую картинку. Размер
+     * в байтах ловит такую подмену, а ctime — даже подмену с тем же размером
+     * (ctime меняется при любой записи и его нельзя выставить из userland).
+     *
+     * Все три числа приходят из ОДНОГО stat(), поэтому проверка бесплатна:
+     * ни чтения содержимого, ни дополнительных системных вызовов.
+     */
+    public static function version(int $mtime, int $size = 0, int $ctime = 0): string
+    {
+        $version = (string) $mtime;
+        if ($size > 0) {
+            $version .= '-' . $size;
+        }
+        if ($ctime > 0) {
+            $version .= '-' . $ctime;
+        }
+
+        return $version;
     }
 
     /** Префикс имени файла для поиска вариантов кеша. */

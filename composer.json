@@ -34,7 +34,8 @@
         "test-integration": "php tools/integration.php run",
         "test-all": [
             "@test-portable",
-            "@test-integration"
+            "@test-integration",
+            "@test-legacy"
         ],
         "stan": "phpstan analyse",
         "cs": "php-cs-fixer fix --dry-run --diff",
@@ -47,7 +48,12 @@
             "php tools/integration.php run",
             "php tools/coverage-portable.php report 100"
         ],
-        "mutation": "infection --threads=2 --min-msi=90 --min-covered-msi=90"
+        "mutation": "infection --threads=2 --min-msi=90 --min-covered-msi=90",
+        "test-legacy": [
+            "php tests/legacy-compat.php",
+            "php tests/legacy-version.php"
+        ],
+        "proof-version": "php tools/version-proof.php"
     },
     "config": {
         "allow-plugins": {

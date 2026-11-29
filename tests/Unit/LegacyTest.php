@@ -13,6 +13,7 @@ use App\Domain\Side;
 use App\Http\PathRouter;
 use App\Infrastructure\CacheKey;
 use App\Tests\Support\Factory;
+use App\Tests\Support\Fixtures;
 use IarLegacyError;
 use PHPUnit\Framework\TestCase;
 
@@ -889,7 +890,9 @@ final class LegacyTest extends TestCase
         $names = array_map('basename', $left);
         // Остаются: новый вариант photo.jpg и вариант static.gif.
         self::assertCount(2, $left);
-        self::assertContains('static__4x0__' . md5('static.gif') . '_' . filemtime($this->site . '/static.gif') . iar_legacy_fingerprint($cfg) . '.gif', $names);
+        $stat = stat($this->site . '/static.gif');
+        $version = iar_legacy_version((int) $stat['mtime'], (int) $stat['size'], (int) $stat['ctime']);
+        self::assertContains('static__4x0__' . md5('static.gif') . '_' . $version . iar_legacy_fingerprint($cfg) . '.gif', $names);
     }
 
     /** Разные размеры актуальной версии не вытесняют друг друга. */
@@ -1734,5 +1737,166 @@ final class LegacyTest extends TestCase
         $router = iar_legacy_router($this->aliases(['aliases' => ['root' => '/']]), $this->site . '/');
 
         self::assertSame('photo.jpg', iar_legacy_route($router, 'root/photo.jpg')['name']);
+    }
+
+
+    // =====================================================================
+    // Актуальность версии: mtime + размер + ctime, паритет с основным движком
+    // =====================================================================
+
+    public function testLegacyVersionMatchesMainEngine(): void
+    {
+        foreach ([[0, 0, 0], [100, 0, 0], [100, 2048, 0], [100, 2048, 101], [100, 0, 101]] as $parts) {
+            list($mtime, $size, $ctime) = $parts;
+            self::assertSame(
+                CacheKey::version($mtime, $size, $ctime),
+                iar_legacy_version($mtime, $size, $ctime),
+                'version ' . implode('/', $parts)
+            );
+        }
+    }
+
+    public function testLegacyKeyWithSizeAndCtimeMatchesMainEngine(): void
+    {
+        $cfg = $this->cfg();
+        $config = Factory::config($this->site);
+        $source = $this->site . '/photo.jpg';
+        $stat = stat($source);
+        $params = new ResizeParams(300, 0, Mode::Fit, Gravity::Center, null);
+        $legacy = array('width' => 300, 'height' => 0, 'mode' => 'fit', 'gravity' => 'center', 'crop' => null);
+
+        self::assertSame(
+            CacheKey::build(
+                $source,
+                $config->imagesBaseDir,
+                $params,
+                (int) $stat['mtime'],
+                $config->qualityFingerprint(),
+                (int) $stat['size'],
+                (int) $stat['ctime'],
+            ),
+            iar_legacy_key($source, $cfg, $legacy, (int) $stat['mtime'], (int) $stat['size'], (int) $stat['ctime'])
+        );
+    }
+
+    public function testLegacyStatReturnsThreeNumbers(): void
+    {
+        $stat = stat($this->site . '/photo.jpg');
+        $version = iar_legacy_stat($this->site . '/photo.jpg');
+
+        self::assertSame([(int) $stat['mtime'], (int) $stat['size'], (int) $stat['ctime']], $version);
+        self::assertSame([0, 0, 0], iar_legacy_stat($this->site . '/absent.jpg'));
+    }
+
+    /** cp -p / rsync --times: дата сохранена, размер другой → пересборка. */
+    public function testLegacyRebuildsWhenSizeChangesWithSameMtime(): void
+    {
+        $cfg = $this->cfg();
+        $file = $this->site . '/photo.jpg';
+        $before = $this->plan(['name' => 'photo.jpg', 'w' => '300'], $cfg);
+        $mtime = (int) filemtime($file);
+
+        Fixtures::square($file, 600);
+        touch($file, $mtime);
+        clearstatcache();
+
+        $after = $this->plan(['name' => 'photo.jpg', 'w' => '300'], $cfg);
+
+        self::assertSame('miss', $this->header($after, 'X-Iar-Cache'));
+        self::assertNotSame($this->header($before, 'ETag'), $this->header($after, 'ETag'));
+        self::assertSame([300, 300], $this->size($this->bytes($after)));
+        self::assertCount(1, glob($this->site . '/cache/photo__300x0*') ?: []);
+    }
+
+    /** Тот же размер и та же дата, но файл перезаписан: ловит ctime. */
+    public function testLegacyRebuildsWhenOnlyCtimeChanges(): void
+    {
+        $cfg = $this->cfg();
+        $file = $this->site . '/blob.png';
+        $bytes = (string) file_get_contents($this->site . '/small.png');
+        file_put_contents($file, $bytes);
+        $stat = stat($file);
+        $this->plan(['name' => 'blob.png', 'w' => '20'], $cfg);
+
+        // Другое содержимое того же размера; дата возвращена на место.
+        $other = strtr($bytes, array('a' => 'b', 'b' => 'a'));
+        if ($other === $bytes) {
+            $other = substr($bytes, 0, -1) . chr((ord($bytes[strlen($bytes) - 1]) + 1) % 256);
+        }
+        file_put_contents($file, $other);
+        touch($file, (int) $stat['mtime']);
+        clearstatcache();
+        if ((int) stat($file)['ctime'] === (int) $stat['ctime']) {
+            // ctime имеет точность в секунду — ждём следующий тик.
+            sleep(1);
+            file_put_contents($file, $other);
+            touch($file, (int) $stat['mtime']);
+            clearstatcache();
+        }
+        if ((int) stat($file)['ctime'] === (int) $stat['ctime']) {
+            self::markTestSkipped('ФС не отличает ctime от mtime (эмуляция); защита проверена в CacheKeyTest.');
+        }
+
+        $after = $this->plan(['name' => 'blob.png', 'w' => '20'], $cfg);
+
+        self::assertSame(strlen($bytes), strlen($other), 'размер обязан совпасть');
+        self::assertSame('miss', $this->header($after, 'X-Iar-Cache'));
+    }
+
+    /** Браузер со старым ETag получает 200 с новой картинкой, а не 304. */
+    public function testLegacyBrowserGetsFreshVersionAfterReplacement(): void
+    {
+        $cfg = $this->cfg();
+        $file = $this->site . '/photo.jpg';
+        $first = $this->plan(['name' => 'photo.jpg', 'w' => '120'], $cfg);
+        $etag = (string) $this->header($first, 'ETag');
+
+        $notModified = $this->plan(['name' => 'photo.jpg', 'w' => '120'], $cfg, array('HTTP_IF_NONE_MATCH' => $etag));
+        self::assertSame(304, $notModified['status']);
+
+        $mtime = (int) filemtime($file);
+        Fixtures::square($file, 600);
+        touch($file, $mtime);
+        clearstatcache();
+
+        $fresh = $this->plan(['name' => 'photo.jpg', 'w' => '120'], $cfg, array('HTTP_IF_NONE_MATCH' => $etag));
+
+        self::assertSame(200, $fresh['status']);
+        self::assertNotSame($etag, $this->header($fresh, 'ETag'));
+        self::assertSame([120, 120], $this->size($this->bytes($fresh)));
+    }
+
+    /** Версия в имени кеш-файла: URL версии меняется, immutable не подсунет старое. */
+    public function testLegacyRedirectUrlCarriesVersion(): void
+    {
+        $cfg = $this->cfg(array('redirect_to_cache' => true));
+        $file = $this->site . '/photo.jpg';
+        $before = $this->plan(['name' => 'photo.jpg', 'w' => '130'], $cfg);
+        $mtime = (int) filemtime($file);
+        Fixtures::square($file, 600);
+        touch($file, $mtime);
+        clearstatcache();
+        $after = $this->plan(['name' => 'photo.jpg', 'w' => '130'], $cfg);
+
+        self::assertSame(302, $after['status']);
+        self::assertSame('no-cache', $this->header($after, 'Cache-Control'));
+        self::assertNotSame($this->header($before, 'Location'), $this->header($after, 'Location'));
+        self::assertStringContainsString('-', (string) $this->header($after, 'Location'));
+    }
+
+    /** static_mode и invalidation=off версию не проверяют — это осознанный режим. */
+    public function testLegacyStaticModeSkipsVersion(): void
+    {
+        $cfg = $this->cfg(array('static_mode' => true));
+        $file = $this->site . '/photo.jpg';
+        $this->plan(['name' => 'photo.jpg', 'w' => '140'], $cfg);
+        $mtime = (int) filemtime($file);
+        Fixtures::square($file, 600);
+        touch($file, $mtime);
+        clearstatcache();
+        $after = $this->plan(['name' => 'photo.jpg', 'w' => '140'], $cfg);
+
+        self::assertSame('hit', $this->header($after, 'X-Iar-Cache'));
+        self::assertStringContainsString('_0_', basename((string) $after['file']));
     }
 }

@@ -131,4 +131,55 @@ final class CacheKeyTest extends TestCase
             CacheKey::build($this->base . 'b/photo.jpg', $this->base, $this->params(), 1),
         );
     }
+
+    // -----------------------------------------------------------------
+    // Версия оригинала: mtime + размер в байтах + ctime
+    // -----------------------------------------------------------------
+
+    public function testVersionContainsMtimeSizeAndCtime(): void
+    {
+        self::assertSame('1700000000-20480-1700000001', CacheKey::version(1700000000, 20480, 1700000001));
+    }
+
+    public function testVersionOmitsUnknownParts(): void
+    {
+        self::assertSame('0', CacheKey::version(0, 0, 0));
+        self::assertSame('1700000000', CacheKey::version(1700000000));
+        self::assertSame('1700000000-512', CacheKey::version(1700000000, 512));
+        self::assertSame('1700000000-1700000001', CacheKey::version(1700000000, 0, 1700000001));
+    }
+
+    public function testKeyContainsSizeAndCtime(): void
+    {
+        $key = CacheKey::build($this->base . 'photo.jpg', $this->base, $this->params(), 100, '_ff00ff00', 2048, 111);
+
+        self::assertStringContainsString('_100-2048-111_ff00ff00', $key);
+    }
+
+    /** Подмена файла с сохранением даты: размер другой → ключ другой. */
+    public function testSizeChangeInvalidatesKey(): void
+    {
+        $a = CacheKey::build($this->base . 'photo.jpg', $this->base, $this->params(), 100, '', 1000, 100);
+        $b = CacheKey::build($this->base . 'photo.jpg', $this->base, $this->params(), 100, '', 2000, 100);
+
+        self::assertNotSame($a, $b);
+    }
+
+    /** тот же размер и та же дата, но файл перезаписан → ctime другой. */
+    public function testCtimeChangeInvalidatesKey(): void
+    {
+        $a = CacheKey::build($this->base . 'photo.jpg', $this->base, $this->params(), 100, '', 1000, 100);
+        $b = CacheKey::build($this->base . 'photo.jpg', $this->base, $this->params(), 100, '', 1000, 101);
+
+        self::assertNotSame($a, $b);
+    }
+
+    /** Одинаковая версия даёт одинаковый ключ (стабильность hit). */
+    public function testSameVersionKeepsKey(): void
+    {
+        $a = CacheKey::build($this->base . 'photo.jpg', $this->base, $this->params(), 100, '_ff', 1000, 100);
+        $b = CacheKey::build($this->base . 'photo.jpg', $this->base, $this->params(), 100, '_ff', 1000, 100);
+
+        self::assertSame($a, $b);
+    }
 }

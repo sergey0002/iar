@@ -110,17 +110,9 @@ function it_payload(string $root, array $scenario, int $stepIndex, string $site,
     $noAutoload = false;
     $noLegacy = false;
 
-    if ($action === 'wipe_cache') {
-        it_remove($site . '/cache');
-    } elseif ($action === 'touch_source') {
-        $name = (string) ($step['get']['name'] ?? 'photo.jpg');
-        touch($site . '/' . $name, time() + 60 + $stepIndex);
-        clearstatcache();
-    } elseif ($action === 'lower_quality') {
-        $config['jpeg_quality'] = 60;
-        it_write_config($config, $site);
-    } elseif ($action === 'break_vendor') {
-        // Папка IAR без vendor/: должен включиться движок без зависимостей.
+    // Движок без зависимостей: либо разовое действие, либо режим сценария
+    // (тогда он сохраняется на всех шагах, включая подмену оригинала).
+    if ($action === 'break_vendor' || ($scenario['engine'] ?? '') === 'legacy') {
         $dir = $site . '/no-vendor';
         if (!is_dir($dir)) {
             mkdir($dir, 0777, true);
@@ -129,6 +121,28 @@ function it_payload(string $root, array $scenario, int $stepIndex, string $site,
         copy(dirname($entry) . '/legacy.php', $dir . '/legacy.php');
         $entry = $dir . '/index.php';
         $noAutoload = true;
+    }
+
+    if ($action === 'wipe_cache') {
+        it_remove($site . '/cache');
+    } elseif ($action === 'touch_source') {
+        $name = (string) ($step['get']['name'] ?? 'photo.jpg');
+        touch($site . '/' . $name, time() + 60 + $stepIndex);
+        clearstatcache();
+    } elseif ($action === 'replace_source_same_mtime') {
+        // Подмена оригинала с сохранением даты: так делают cp -p, rsync
+        // --times и восстановление из бэкапа. Версия обязана измениться.
+        $name = (string) ($step['get']['name'] ?? 'photo.jpg');
+        $path = $site . '/' . $name;
+        $mtime = (int) @filemtime($path);
+        Fixtures::square($path, 600);
+        if ($mtime > 0) {
+            touch($path, $mtime);
+        }
+        clearstatcache();
+    } elseif ($action === 'lower_quality') {
+        $config['jpeg_quality'] = 60;
+        it_write_config($config, $site);
     } elseif ($action === 'break_engine') {
         // Неполная установка: только index.php, без движков.
         $dir = $site . '/broken';
@@ -256,6 +270,14 @@ function it_check(array $expect, array $response, string $site, ?array $previous
         $expected = $previous === null ? null : it_header($previous['headers'] ?? [], $prevName);
         if ($actual === null || $actual !== $expected) {
             $errors[] = sprintf('header %s must repeat previous %s', $name, $prevName);
+        }
+    }
+
+    foreach ($expect['header_differs_from_previous'] ?? [] as $name => $prevName) {
+        $actual = it_header($headers, $name);
+        $before = $previous === null ? null : it_header($previous['headers'] ?? [], $prevName);
+        if ($actual === null || $before === null || $actual === $before) {
+            $errors[] = sprintf('header %s must differ from previous %s', $name, $prevName);
         }
     }
 

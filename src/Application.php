@@ -57,7 +57,7 @@ final class Application
 
             $params = $this->buildParams($request);
             $target = $this->negotiator->negotiate($sourceFormat, $request->format, $request->accept);
-            $mtime = $this->resolveMtime($source);
+            [$mtime, $size, $ctime] = $this->resolveVersion($source);
 
             $key = CacheKey::build(
                 $source,
@@ -65,12 +65,14 @@ final class Application
                 $params,
                 $mtime,
                 $this->config->qualityFingerprint(),
+                $size,
+                $ctime,
             );
             $cachePath = $this->cache->pathFor($key, $target->cacheExtension());
 
             $hit = !$this->config->disableCache && $this->cache->has($cachePath);
             if (!$hit) {
-                $hit = !$this->generate($source, $cachePath, $key, $params, $target, $sourceFormat, $mtime);
+                $hit = !$this->generate($source, $cachePath, $key, $params, $target, $sourceFormat, $mtime, $size, $ctime);
             }
 
             $response = $this->buildResponse($request, $cachePath, $key, $target, $sourceFormat, $hit);
@@ -123,15 +125,22 @@ final class Application
         );
     }
 
-    private function resolveMtime(string $source): int
+    /**
+     * Версия оригинала: дата изменения, размер в байтах, ctime — один stat.
+     * Содержимое не читается и не хешируется — политика мгновенного hit.
+     *
+     * @return array{0:int,1:int,2:int}
+     */
+    private function resolveVersion(string $source): array
     {
         if ($this->config->staticMode || $this->config->cacheInvalidation !== 'mtime') {
-            return 0;
+            return [0, 0, 0];
         }
 
-        $mtime = @filemtime($source);
+        // Один stat на запрос: дата, размер и ctime приходят вместе.
+        $stat = @stat($source);
 
-        return $mtime === false ? 0 : $mtime;
+        return $stat === false ? [0, 0, 0] : [(int) $stat['mtime'], (int) $stat['size'], (int) $stat['ctime']];
     }
 
     /**
@@ -146,6 +155,8 @@ final class Application
         Format $target,
         Format $sourceFormat,
         int $mtime,
+        int $size = 0,
+        int $ctime = 0,
     ): bool {
         $this->cache->ensureDirectory();
 
@@ -154,7 +165,7 @@ final class Application
                 CacheKey::filenamePrefix($source),
                 CacheKey::hashMarker($source, $this->config->imagesBaseDir),
                 basename($cachePath),
-                $mtime . $this->config->qualityFingerprint() . '.',
+                CacheKey::version($mtime, $size, $ctime) . $this->config->qualityFingerprint() . '.',
             );
         }
 

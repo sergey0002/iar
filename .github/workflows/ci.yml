@@ -65,9 +65,16 @@ jobs:
           php -l legacy.php
           php -l tools/cache.php
           php -l tests/legacy-compat.php
+          php -l tests/legacy-version.php
 
       - name: Cross-version policy checks (no composer, no PHPUnit)
         run: php tests/legacy-compat.php
+
+      - name: Freshness of the original version on this PHP version
+        run: php tests/legacy-version.php
+
+      - name: Version freshness demo (human-readable proof)
+        run: php tools/version-proof.php
 
       - name: Cache CLI works on this PHP version
         run: |

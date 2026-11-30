@@ -43,7 +43,7 @@ IAR is a **portable folder**, not a service:
 
 ### Installation
 
-`iar` requires **Intervention Image v3**. You MUST install dependencies via Composer **inside** the project folder.
+On **PHP ≥ 8.1**, install **Intervention Image v3** via Composer inside the `iar/` folder to enable the full engine (`src/`). On **PHP 7.0–8.0** or without Composer, `index.php` automatically uses the built-in zero-dependency GD engine (`legacy.php`).
 
 **Method A — via Git (recommended):**
 
@@ -258,9 +258,9 @@ Crops a given number of pixels or percentage from an edge **before** resizing.
 
 ---
 
-## ⚙️ Configuration `config.php`
+## ⚙️ Configuration `config.php` & `config.local.php`
 
-The single configuration file. No need to change any other code.
+Default settings live in `config.php`. **When updating via Git (`git pull`), do not edit `config.php` or `aliases.json` directly** — place your server overrides (including `health_password`) into **`config.local.php`** and custom routes into **`aliases.local.json`** (`'aliases_file' => __DIR__ . '/aliases.local.json'`). Both files are in `.gitignore` and blocked from HTTP access in `.htaccess`. See [docs/installation-and-updating.md](docs/installation-and-updating.md).
 
 ```php
 return [
@@ -518,8 +518,7 @@ Current results: **743 unit tests** (740 passed, 3 skipped — GD without AVIF a
 `ctime` tests that cannot be reproduced on the WebAssembly filesystem),
 **70 of 70** HTTP scenarios, line coverage **1665/1665 = 100 %**, PHP **7.0 → 8.4**
 with no failures (83–85 policy checks, 40 version-freshness checks and 71 diagnostics-panel
-checks on every version). Reports: [`docs/policies-audit.md`](docs/policies-audit.md)
-and [`docs/implementation-report.md`](docs/implementation-report.md).
+checks on every version). Full test & CI guide: [`docs/testing.md`](docs/testing.md).
 
 ---
 
@@ -528,7 +527,7 @@ and [`docs/implementation-report.md`](docs/implementation-report.md).
 ### Apache
 
 `.htaccess` is already configured: `-Indexes`, denial of service files and
-directories (`config.php`, `aliases.json`, `log/`, `vendor/`, `src/`, `tests/`, dotfiles,
+directories (`config.php`, `config.local.php`, `aliases.json`, `aliases.local.json`, `log/`, `vendor/`, `src/`, `docs/`, `tests/`, `tools/`, dotfiles,
 `.git/`), cache passthrough, `[B]` in the rewrite rule (names with `&`),
 `nosniff` and a CSP for SVG. Requires `mod_rewrite` and `AllowOverride All`.
 
@@ -549,7 +548,7 @@ location = /iar/index.php {
     fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
 }
 
-# Diagnostics panel: /iar/health/ (password from config.php)
+# Diagnostics panel: /iar/health/ (password from config.local.php / config.php)
 location = /iar/health/ {
     index index.php;
     try_files /iar/health/index.php =404;
@@ -566,7 +565,7 @@ location ~ ^/iar/health/(?!index\.php$).*\.php$ {
     deny all;
 }
 
-location ~ ^/iar/(config\.php|aliases\.json|composer\.|src/|tests/|tools/|log/|vendor/|\.) {
+location ~ ^/iar/(config(\.local)?\.php|aliases(\.local)?\.json|composer\.|src/|docs/|tests/|tools/|log/|vendor/|\.) {
     deny all;
 }
 ```
@@ -619,7 +618,7 @@ how much space the cache takes and where exactly.**
 https://example.com/iar/health/
 ```
 
-Access is **a single password, no login**. Set it in `config.php`:
+Access is **a single password, no login**. Set it in `config.local.php` (so `git pull` keeps it untouched and out of Git):
 
 ```php
 'health_password' => 'a-long-random-string',   // empty = panel disabled
@@ -695,16 +694,17 @@ reported in the `X-Iar-Engine` header.
 ## 🛠 Documentation
 
 - [**README на русском (По-русски)**](README_RU.md)
-- [Configuration Reference](config.php)
-- [Project audit](docs/audit.md)
-- [Remediation plan](docs/remediation-plan.md)
-- [Implementation & test report](docs/implementation-report.md)
-- [Per-file version control](docs/version-control.md) (in Russian)
-- [Product policy audit](docs/policies-audit.md)
+- [**Full documentation index (`docs/`)**](docs/README.md) (in Russian)
+- [Installation, web servers & Git updates without losing settings](docs/installation-and-updating.md) (in Russian)
+- [Configuration reference (`config.php` / `config.local.php`)](docs/configuration.md) (in Russian)
+- [URL API & formats reference](docs/url-api.md) (in Russian)
 - [Path routing: aliases, presets, macros](docs/path-routing.md) (in Russian)
-- [Lossless compression without external dependencies](docs/compression.md) (in Russian)
-- [Diagnostics panel /health/](docs/health-panel.md) (in Russian)
-- [Passing size parameters: industry research & proposals](docs/url-parameters-research.md) (in Russian)
+- [File cache & `tools/cache.php` CLI](docs/cache.md) (in Russian)
+- [Per-file version control & browser caching](docs/version-control.md) (in Russian)
+- [Lossless compression & optimization](docs/compression.md) (in Russian)
+- [Diagnostics panel `/health/`](docs/health-panel.md) (in Russian)
+- [Architecture, dual engines, reliability & security](docs/architecture.md) (in Russian)
+- [Testing, coverage gates & CI](docs/testing.md) (in Russian)
 - [Changelog / release history](CHANGELOG.md) (in Russian)
 
 ---

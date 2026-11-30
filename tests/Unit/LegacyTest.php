@@ -14,6 +14,7 @@ use App\Http\PathRouter;
 use App\Infrastructure\CacheKey;
 use App\Tests\Support\Factory;
 use App\Tests\Support\Fixtures;
+use App\Tests\Support\SvgSupport;
 use IarLegacyError;
 use PHPUnit\Framework\TestCase;
 
@@ -102,7 +103,7 @@ final class LegacyTest extends TestCase
     }
 
     /** @return array{0:int,1:int} */
-    private function size(string $bytes): array
+    private function imageSize(string $bytes): array
     {
         $im = imagecreatefromstring($bytes);
         self::assertNotSame(false, $im);
@@ -336,7 +337,25 @@ final class LegacyTest extends TestCase
             iar_legacy_source($this->cfg(), '../../../etc/passwd');
             self::fail('Expected IarLegacyError');
         } catch (IarLegacyError $e) {
-            self::assertContains($e->status(), [403, 404]);
+            self::assertSame(404, $e->status());
+        }
+    }
+
+    public function testSourceSymlinkOutsideBaseIsForbidden(): void
+    {
+        $outside = Factory::tempDir();
+        file_put_contents($outside . '/secret.jpg', 'x');
+        @symlink($outside . '/secret.jpg', $this->site . '/link.jpg');
+
+        if (!is_link($this->site . '/link.jpg')) {
+            self::markTestSkipped('Symlinks are not supported on this platform');
+        }
+
+        try {
+            iar_legacy_source($this->cfg(), 'link.jpg');
+            self::fail('Expected IarLegacyError');
+        } catch (IarLegacyError $e) {
+            self::assertSame(403, $e->status());
         }
     }
 
@@ -456,7 +475,7 @@ final class LegacyTest extends TestCase
         self::assertSame('miss', $this->header($first, 'X-Iar-Cache'));
         self::assertSame('hit', $this->header($second, 'X-Iar-Cache'));
         self::assertSame('legacy', $this->header($second, 'X-Iar-Engine'));
-        self::assertSame([100, 67], $this->size($this->bytes($second)));
+        self::assertSame([100, 67], $this->imageSize($this->bytes($second)));
         self::assertSame($this->bytes($first), $this->bytes($second));
     }
 
@@ -632,35 +651,35 @@ final class LegacyTest extends TestCase
     {
         $response = $this->plan(['name' => 'photo.jpg', 'w' => '99999']);
 
-        self::assertSame([1200, 800], $this->size($this->bytes($response)));
+        self::assertSame([1200, 800], $this->imageSize($this->bytes($response)));
     }
 
     public function testFitByHeight(): void
     {
         $response = $this->plan(['name' => 'photo.jpg', 'h' => '200']);
 
-        self::assertSame([300, 200], $this->size($this->bytes($response)));
+        self::assertSame([300, 200], $this->imageSize($this->bytes($response)));
     }
 
     public function testCoverProducesExactSize(): void
     {
         $response = $this->plan(['name' => 'photo.jpg', 'w' => '100', 'h' => '100', 'm' => 'cover']);
 
-        self::assertSame([100, 100], $this->size($this->bytes($response)));
+        self::assertSame([100, 100], $this->imageSize($this->bytes($response)));
     }
 
     public function testCoverWithOneDimension(): void
     {
         $response = $this->plan(['name' => 'photo.jpg', 'w' => '80', 'm' => 'cover']);
 
-        self::assertSame([80, 80], $this->size($this->bytes($response)));
+        self::assertSame([80, 80], $this->imageSize($this->bytes($response)));
     }
 
     public function testCoverGravityVariants(): void
     {
         foreach (['top', 'bottom', 'left', 'right', 'top-left', 'bottom-right'] as $gravity) {
             $response = $this->plan(['name' => 'photo.jpg', 'w' => '60', 'h' => '40', 'm' => 'cover', 'g' => $gravity]);
-            self::assertSame([60, 40], $this->size($this->bytes($response)), $gravity);
+            self::assertSame([60, 40], $this->imageSize($this->bytes($response)), $gravity);
         }
     }
 
@@ -668,14 +687,14 @@ final class LegacyTest extends TestCase
     {
         $response = $this->plan(['name' => 'photo.jpg', 'w' => '100', 'h' => '20', 'm' => 'resize']);
 
-        self::assertSame([100, 20], $this->size($this->bytes($response)));
+        self::assertSame([100, 20], $this->imageSize($this->bytes($response)));
     }
 
     public function testResizeWithSingleDimension(): void
     {
         $response = $this->plan(['name' => 'photo.jpg', 'h' => '40', 'm' => 'resize']);
 
-        self::assertSame([1200, 40], $this->size($this->bytes($response)));
+        self::assertSame([1200, 40], $this->imageSize($this->bytes($response)));
     }
 
     public function testEdgeCropAllSides(): void
@@ -689,7 +708,7 @@ final class LegacyTest extends TestCase
         ];
         foreach ($cases as [$key, $value, $expected]) {
             $response = $this->plan(['name' => 'photo.jpg', $key => $value]);
-            self::assertSame($expected, $this->size($this->bytes($response)), $key . '=' . $value);
+            self::assertSame($expected, $this->imageSize($this->bytes($response)), $key . '=' . $value);
         }
     }
 
@@ -697,14 +716,14 @@ final class LegacyTest extends TestCase
     {
         $response = $this->plan(['name' => 'photo.jpg', 'cl' => '99999']);
 
-        self::assertSame([1, 800], $this->size($this->bytes($response)));
+        self::assertSame([1, 800], $this->imageSize($this->bytes($response)));
     }
 
     public function testCropPercentClamped(): void
     {
         $response = $this->plan(['name' => 'photo.jpg', 'ct' => '100p']);
 
-        self::assertSame([1200, 1], $this->size($this->bytes($response)));
+        self::assertSame([1200, 1], $this->imageSize($this->bytes($response)));
     }
 
     public function testNoOperationCopiesOriginalBytes(): void
@@ -719,31 +738,34 @@ final class LegacyTest extends TestCase
         $response = $this->plan(['name' => 'small.png', 'w' => '50', 'fm' => 'png']);
 
         self::assertSame('image/png', $this->header($response, 'Content-Type'));
-        self::assertSame([50, 50], $this->size($this->bytes($response)));
+        self::assertSame([50, 50], $this->imageSize($this->bytes($response)));
     }
 
     public function testPngTruecolorWhenIndexedDisabled(): void
     {
         $response = $this->plan(['name' => 'small.png', 'w' => '50', 'fm' => 'png'], $this->cfg(['png_indexed' => false]));
 
-        self::assertSame([50, 50], $this->size($this->bytes($response)));
+        self::assertSame([50, 50], $this->imageSize($this->bytes($response)));
     }
 
     public function testPngIndexedThresholdZeroAlwaysApplies(): void
     {
         $response = $this->plan(['name' => 'photo.jpg', 'w' => '300', 'fm' => 'png'], $this->cfg(['png_indexed_threshold' => 0]));
 
-        self::assertSame([300, 200], $this->size($this->bytes($response)));
+        self::assertSame([300, 200], $this->imageSize($this->bytes($response)));
     }
 
     public function testJpegProgressiveAndQuality(): void
     {
         $cfg = $this->cfg();
         $low = $this->plan(['name' => 'photo.jpg', 'w' => '200', 'fm' => 'jpg'], $this->cfg(['jpeg_quality' => 20]));
+        // Читаем байты до смены настроек: смена качества инвалидирует
+        // предыдущий вариант (точечная очистка кеша), файл low будет удалён.
+        $lowBytes = $this->bytes($low);
         $high = $this->plan(['name' => 'photo.jpg', 'w' => '200', 'fm' => 'jpg'], $this->cfg(['jpeg_quality' => 95]));
 
-        self::assertNotSame($this->bytes($low), $this->bytes($high));
-        self::assertGreaterThan(strlen($this->bytes($low)), strlen($this->bytes($high)));
+        self::assertNotSame($lowBytes, $this->bytes($high));
+        self::assertGreaterThan(strlen($lowBytes), strlen($this->bytes($high)));
         self::assertSame('_' . substr(md5(implode('|', [82, 85, 75, 0, 1, 200, 1, 1, 1, 1])), 0, 8), iar_legacy_fingerprint($cfg));
     }
 
@@ -751,14 +773,14 @@ final class LegacyTest extends TestCase
     {
         $response = $this->plan(['name' => 'photo.jpg', 'w' => '100', 'fm' => 'jpg'], $this->cfg(['jpeg_progressive' => false]));
 
-        self::assertSame([100, 67], $this->size($this->bytes($response)));
+        self::assertSame([100, 67], $this->imageSize($this->bytes($response)));
     }
 
     public function testLosslessUsesMaxQuality(): void
     {
         $response = $this->plan(['name' => 'photo.jpg', 'w' => '100', 'fm' => 'jpg'], $this->cfg(['lossless' => true]));
 
-        self::assertSame([100, 67], $this->size($this->bytes($response)));
+        self::assertSame([100, 67], $this->imageSize($this->bytes($response)));
     }
 
     public function testGifOutput(): void
@@ -766,7 +788,7 @@ final class LegacyTest extends TestCase
         $response = $this->plan(['name' => 'static.gif', 'w' => '4']);
 
         self::assertSame('image/gif', $this->header($response, 'Content-Type'));
-        self::assertSame([4, 3], $this->size($this->bytes($response)));
+        self::assertSame([4, 3], $this->imageSize($this->bytes($response)));
     }
 
     public function testWebpOutputWhenSupported(): void
@@ -858,6 +880,35 @@ final class LegacyTest extends TestCase
         self::assertSame('/icon.svg', $this->header($response, 'Location'));
     }
 
+    /** Guard «нет Imagick» проверяется напрямую, независимо от окружения. */
+    public function testSvgRasterizationGuardThrowsWithoutImagick(): void
+    {
+        try {
+            iar_legacy_require_imagick(false);
+            self::fail('Expected IarLegacyError');
+        } catch (IarLegacyError $e) {
+            self::assertSame(500, $e->status());
+        }
+    }
+
+    /** С рабочим SVG-делегатом legacy-движок растеризует SVG. */
+    public function testSvgRasterizationWorksWithImagick(): void
+    {
+        if (!SvgSupport::imagickCanRasterize()) {
+            self::markTestSkipped('Imagick has no SVG delegate');
+        }
+
+        $response = $this->plan(
+            ['name' => 'icon.svg', 'fm' => 'png'],
+            $this->cfg(),
+            ['REQUEST_URI' => '/iar/icon.svg?fm=png'],
+        );
+
+        self::assertSame(200, $response['status']);
+        self::assertSame('image/png', $this->header($response, 'Content-Type'));
+        self::assertSame("\x89PNG", substr($this->bytes($response), 0, 4));
+    }
+
     public function testUnicodeAndSpecialNames(): void
     {
         foreach (['фотка.jpg', 'photo copy.jpg', 'a&b.jpg', 'br[1].jpg'] as $name) {
@@ -867,7 +918,7 @@ final class LegacyTest extends TestCase
                 ['REQUEST_URI' => '/iar/' . rawurlencode($name) . '?w=40'],
             );
             self::assertSame(200, $response['status'], $name);
-            self::assertSame([40, 27], $this->size($this->bytes($response)), $name);
+            self::assertSame([40, 27], $this->imageSize($this->bytes($response)), $name);
         }
     }
 
@@ -954,7 +1005,7 @@ final class LegacyTest extends TestCase
 
         $response = $this->plan(['name' => 'photo.jpg', 'w' => '100'], $cfg);
         self::assertSame('miss', $this->header($response, 'X-Iar-Cache'));
-        self::assertSame([100, 67], $this->size($this->bytes($response)));
+        self::assertSame([100, 67], $this->imageSize($this->bytes($response)));
     }
 
     public function testCleanOldSkipsLocksAndForeignFiles(): void
@@ -1147,7 +1198,7 @@ final class LegacyTest extends TestCase
         iar_legacy_run(['name' => 'photo.jpg', 'w' => '80'], $this->server(), $this->cfgFile());
         $body = ob_get_clean();
 
-        self::assertSame([80, 53], $this->size($body));
+        self::assertSame([80, 53], $this->imageSize($body));
         self::assertSame('hit', $this->header($this->plan(['name' => 'photo.jpg', 'w' => '80'], $cfg), 'X-Iar-Cache'));
     }
 
@@ -1248,7 +1299,7 @@ final class LegacyTest extends TestCase
     // Ветки отказов, проверяемые напрямую
     // =====================================================================
 
-    public function testSourceOutsideBaseIsForbidden(): void
+    public function testSourceOutsideBaseIsNotFound(): void
     {
         $cfg = $this->cfg(['images_base_dir' => $this->site . '/nested']);
 
@@ -1256,7 +1307,7 @@ final class LegacyTest extends TestCase
             iar_legacy_source($cfg, '../photo.jpg');
             self::fail('Expected IarLegacyError');
         } catch (IarLegacyError $e) {
-            self::assertSame(403, $e->status());
+            self::assertSame(404, $e->status());
         }
     }
 
@@ -1607,7 +1658,7 @@ final class LegacyTest extends TestCase
         $response = $this->plan(['name' => 'img/x-60/photo.jpg']);
 
         self::assertSame(200, $response['status']);
-        self::assertSame([60, 40], $this->size($this->bytes($response)));
+        self::assertSame([60, 40], $this->imageSize($this->bytes($response)));
         self::assertSame('legacy', $this->header($response, 'X-Iar-Engine'));
     }
 
@@ -1629,7 +1680,7 @@ final class LegacyTest extends TestCase
         $response = $this->plan(['name' => 'thumb/photo.jpg', 'w' => '30']);
 
         // Режим cover пришёл из пресета, ширина — из query: точный размер 30x40.
-        self::assertSame([30, 40], $this->size($this->bytes($response)));
+        self::assertSame([30, 40], $this->imageSize($this->bytes($response)));
     }
 
     public function testLegacyAliasedFailureServesOriginalInline(): void
@@ -1805,7 +1856,7 @@ final class LegacyTest extends TestCase
 
         self::assertSame('miss', $this->header($after, 'X-Iar-Cache'));
         self::assertNotSame($this->header($before, 'ETag'), $this->header($after, 'ETag'));
-        self::assertSame([300, 300], $this->size($this->bytes($after)));
+        self::assertSame([300, 300], $this->imageSize($this->bytes($after)));
         self::assertCount(1, glob($this->site . '/cache/photo__300x0*') ?: []);
     }
 
@@ -1820,10 +1871,18 @@ final class LegacyTest extends TestCase
         $this->plan(['name' => 'blob.png', 'w' => '20'], $cfg);
 
         // Другое содержимое того же размера; дата возвращена на место.
-        $other = strtr($bytes, array('a' => 'b', 'b' => 'a'));
-        if ($other === $bytes) {
-            $other = substr($bytes, 0, -1) . chr((ord($bytes[strlen($bytes) - 1]) + 1) % 256);
+        // Берём валидный PNG и добиваем его нулями после IEND: PNG-декодер
+        // игнорирует хвост, поэтому картинка читается, а вес совпадает.
+        $im = imagecreatetruecolor(1, 1);
+        imagefill($im, 0, 0, imagecolorallocate($im, 10, 200, 30));
+        ob_start();
+        imagepng($im);
+        $other = (string) ob_get_clean();
+        imagedestroy($im);
+        if (strlen($other) > strlen($bytes)) {
+            self::markTestSkipped('Could not build a valid same-length PNG');
         }
+        $other .= str_repeat("\0", strlen($bytes) - strlen($other));
         file_put_contents($file, $other);
         touch($file, (int) $stat['mtime']);
         clearstatcache();
@@ -1864,7 +1923,7 @@ final class LegacyTest extends TestCase
 
         self::assertSame(200, $fresh['status']);
         self::assertNotSame($etag, $this->header($fresh, 'ETag'));
-        self::assertSame([120, 120], $this->size($this->bytes($fresh)));
+        self::assertSame([120, 120], $this->imageSize($this->bytes($fresh)));
     }
 
     /** Версия в имени кеш-файла: URL версии меняется, immutable не подсунет старое. */

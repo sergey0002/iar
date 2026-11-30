@@ -93,6 +93,13 @@ final class Application
     /** Строгая проверка пути (аудит S-01/S-03, path traversal). */
     private function resolveSource(string $name): string
     {
+        // Лексический выход из корня (`../`) неотличим для клиента от
+        // отсутствующего файла: отвечаем 404 и не подтверждаем существование
+        // файлов вне базы. Симлинк наружу — отдельная ветка (403) ниже.
+        if (self::hasTraversalSegment($name)) {
+            throw new NotFoundException('Source file not found.');
+        }
+
         $baseDir = $this->config->imagesBaseDir;
         $candidate = $baseDir . ltrim($name, '/\\');
         $resolved = realpath($candidate);
@@ -113,6 +120,18 @@ final class Application
         }
 
         return $resolved;
+    }
+
+    /** Есть ли в пути сегмент `..` (попытка выйти за корень лексически). */
+    private static function hasTraversalSegment(string $name): bool
+    {
+        foreach (preg_split('#[\\\\/]#', $name) ?: [] as $segment) {
+            if ($segment === '..') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function buildParams(Request $request): ResizeParams

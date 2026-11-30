@@ -1,6 +1,7 @@
 # IAR — Image Auto Resizer
 
 <p align="center">
+  <img src="https://img.shields.io/badge/release-2.0.0-blue.svg" alt="Release 2.0.0">
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://php.net"><img src="https://img.shields.io/badge/php-%3E%3D8.1-8892bf.svg" alt="PHP Version"></a>
   <a href="https://github.com/Intervention/image"><img src="https://img.shields.io/badge/Intervention%20Image-v3-blue.svg" alt="Intervention Image v3"></a>
@@ -704,6 +705,7 @@ reported in the `X-Iar-Engine` header.
 - [Lossless compression without external dependencies](docs/compression.md) (in Russian)
 - [Diagnostics panel /health/](docs/health-panel.md) (in Russian)
 - [Passing size parameters: industry research & proposals](docs/url-parameters-research.md) (in Russian)
+- [Changelog / release history](CHANGELOG.md) (in Russian)
 
 ---
 

@@ -1,6 +1,7 @@
 # IAR — Image Auto Resizer
 
 <p align="center">
+  <img src="https://img.shields.io/badge/release-2.0.0-blue.svg" alt="Release 2.0.0">
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://php.net"><img src="https://img.shields.io/badge/php-%3E%3D8.1-8892bf.svg" alt="PHP Version"></a>
   <a href="https://github.com/Intervention/image"><img src="https://img.shields.io/badge/Intervention%20Image-v3-blue.svg" alt="Intervention Image v3"></a>
@@ -708,6 +709,7 @@ URL API не изменился: существующие ссылки прод�
 - [Сжатие без потерь и без внешних зависимостей](docs/compression.md)
 - [Панель диагностики /health/](docs/health-panel.md)
 - [Способы передачи размеров: исследование и предложения](docs/url-parameters-research.md)
+- [История версий (CHANGELOG)](CHANGELOG.md)
 
 ---
 

@@ -43,7 +43,7 @@ IAR — **переносимая папка**, а не сервис:
 
 ### Установка
 
-`iar` требует **Intervention Image v3**. Вы ДОЛЖНЫ установить зависимости через Composer **внутри** папки проекта.
+На **PHP ≥ 8.1** установите **Intervention Image v3** через Composer внутри папки `iar/` для включения основного движка (`src/`). На **PHP 7.0–8.0** или без Composer `index.php` автоматически использует встроенный движок на чистом GD (`legacy.php`).
 
 **Способ А — через Git (рекомендуется):**
 
@@ -262,9 +262,9 @@ composer install --no-dev --optimize-autoloader
 
 ---
 
-## ⚙️ Конфигурация `config.php`
+## ⚙️ Конфигурация `config.php` и `config.local.php`
 
-Единственная точка настройки. Менять код в других файлах не нужно.
+Значения по умолчанию лежат в `config.php`. **При обновлении через Git (`git pull`) не редактируйте `config.php` и `aliases.json` напрямую** — выносите настройки своего сервера (включая `health_password`) в **`config.local.php`**, а собственные маршруты — в **`aliases.local.json`** (`'aliases_file' => __DIR__ . '/aliases.local.json'`). Оба файла добавлены в `.gitignore` и закрыты от HTTP-доступа в `.htaccess`. Подробности: [docs/installation-and-updating.md](docs/installation-and-updating.md).
 
 ```php
 return [
@@ -522,8 +522,7 @@ composer mutation          # Infection, MSI ≥ 90
 теста `ctime`, которые невозможны на файловой системе WebAssembly),
 **70 из 70** HTTP-сценариев, покрытие строк **1665/1665 = 100 %**, PHP **7.0 → 8.4**
 без провалов (83–85 проверок политик + 40 проверок актуальности версии
-+ 71 проверка панели диагностики на каждой версии). Отчёты — [`docs/policies-audit.md`](docs/policies-audit.md)
-и [`docs/implementation-report.md`](docs/implementation-report.md).
++ 71 проверка панели диагностики на каждой версии). Подробнее о тестах и CI — [`docs/testing.md`](docs/testing.md).
 
 ---
 
@@ -532,7 +531,7 @@ composer mutation          # Infection, MSI ≥ 90
 ### Apache
 
 `.htaccess` уже настроен: `-Indexes`, запрет служебных файлов и каталогов
-(`config.php`, `aliases.json`, `log/`, `vendor/`, `src/`, `tests/`, dotfiles, `.git/`),
+(`config.php`, `config.local.php`, `aliases.json`, `aliases.local.json`, `log/`, `vendor/`, `src/`, `docs/`, `tests/`, `tools/`, dotfiles, `.git/`),
 пропуск существующих файлов кеша мимо PHP, `[B]` в rewrite (имена с `&`),
 `nosniff` и CSP для SVG. Требуется `mod_rewrite` и `AllowOverride All`.
 
@@ -554,7 +553,7 @@ location = /iar/index.php {
     fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
 }
 
-# Панель диагностики: /iar/health/ (вход по паролю из config.php)
+# Панель диагностики: /iar/health/ (вход по паролю из config.local.php / config.php)
 location = /iar/health/ {
     index index.php;
     try_files /iar/health/index.php =404;
@@ -571,7 +570,7 @@ location ~ ^/iar/health/(?!index\.php$).*\.php$ {
     deny all;
 }
 
-location ~ ^/iar/(config\.php|aliases\.json|composer\.|src/|tests/|tools/|log/|vendor/|\.) {
+location ~ ^/iar/(config(\.local)?\.php|aliases(\.local)?\.json|composer\.|src/|docs/|tests/|tools/|log/|vendor/|\.) {
     deny all;
 }
 ```
@@ -623,7 +622,7 @@ rm -rf /путь/к/сайту/iar/cache/*
 https://example.com/iar/health/
 ```
 
-Вход — **один пароль, без логина**. Задаётся в `config.php`:
+Вход — **один пароль, без логина**. Задаётся в `config.local.php` (чтобы пароль не терялся при `git pull` и не попадал в Git):
 
 ```php
 'health_password' => 'длинная-случайная-строка',   // пусто = панель выключена
@@ -699,16 +698,17 @@ URL API не изменился: существующие ссылки прод�
 ## 🛠 Документация
 
 - [**README in English**](README.md)
-- [Справочник конфигурации](config.php)
-- [Аудит проекта](docs/audit.md)
-- [План исправлений](docs/remediation-plan.md)
-- [Отчёт о внедрении и тестах](docs/implementation-report.md)
-- [Контроль версий каждого файла](docs/version-control.md)
-- [Аудит политик продукта](docs/policies-audit.md)
+- [**Оглавление документации (`docs/`)**](docs/README.md)
+- [Установка, веб-серверы и обновление через Git без потери настроек](docs/installation-and-updating.md)
+- [Справочник конфигурации (`config.php` / `config.local.php`)](docs/configuration.md)
+- [Справочник URL API и форматов](docs/url-api.md)
 - [Маршруты в пути: псевдонимы, пресеты, макросы](docs/path-routing.md)
-- [Сжатие без потерь и без внешних зависимостей](docs/compression.md)
-- [Панель диагностики /health/](docs/health-panel.md)
-- [Способы передачи размеров: исследование и предложения](docs/url-parameters-research.md)
+- [Файловый кеш и CLI-утилита `tools/cache.php`](docs/cache.md)
+- [Контроль версий оригинала и кеш браузера](docs/version-control.md)
+- [Сжатие и оптимизация изображений](docs/compression.md)
+- [Панель диагностики `/health/`](docs/health-panel.md)
+- [Архитектура, два движка, надёжность и безопасность](docs/architecture.md)
+- [Тестирование, инструменты и CI](docs/testing.md)
 - [История версий (CHANGELOG)](CHANGELOG.md)
 
 ---

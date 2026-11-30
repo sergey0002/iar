@@ -703,6 +703,7 @@ reported in the `X-Iar-Engine` header.
 - [Path routing: aliases, presets, macros](docs/path-routing.md) (in Russian)
 - [Lossless compression without external dependencies](docs/compression.md) (in Russian)
 - [Diagnostics panel /health/](docs/health-panel.md) (in Russian)
+- [Passing size parameters: industry research & proposals](docs/url-parameters-research.md) (in Russian)
 
 ---
 

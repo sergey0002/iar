@@ -25,3 +25,12 @@ Thumbs.db
 # Audit report
 /audit.md
 
+# Артефакты локальных прогонов (phpunit, php-cs-fixer, coverage)
+/.cov/
+/.phpunit.cache/
+/.php-cs-fixer.cache
+/coverage/
+
+# Локальная конфигурация окружения
+/config.local.php
+

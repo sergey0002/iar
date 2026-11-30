@@ -50,7 +50,10 @@ final class NativeSapiTest extends TestCase
         $sapi = new NativeSapi();
 
         if (headers_sent()) {
-            self::assertIsInt(http_response_code());
+            // CLI уже вывел данные (прогресс портативного раннера): изменить
+            // код ответа нельзя. Проверяем, что вызов безопасен.
+            @$sapi->responseCode(418);
+            self::assertFalse(http_response_code());
 
             return;
         }
@@ -78,11 +81,7 @@ final class NativeSapiTest extends TestCase
     public function testHeaderIsIgnoredAfterOutput(): void
     {
         if (!headers_sent()) {
-            echo str_repeat(' ', 8192);
-            flush();
-        }
-        if (!headers_sent()) {
-            self::markTestSkipped('SAPI does not track sent headers');
+            self::markTestSkipped('Output is buffered; CLI does not mark headers as sent');
         }
 
         $sapi = new NativeSapi();

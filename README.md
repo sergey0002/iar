@@ -339,7 +339,7 @@ return [
 | `redirect_to_cache` | bool | `true` = PHP issues a 302/301 redirect to the cached static file. `false` = stream via PHP. |
 | `static_mode` | bool | `true` = skip the version check entirely (maximum I/O savings). Uses 301 redirect. Best for assets that never change. |
 | `disable_cache` | bool | `true` = disable all caching (always regenerate). Sends `no-cache` headers. **For development only.** |
-| `images_base_dir` | path | Root directory for originals. Requests outside this directory return 403. |
+| `images_base_dir` | path | Root directory for originals. Lexical `..` escapes return 404; symlinks pointing outside return 403. |
 | `allowed_extensions` | array | Whitelist of allowed extensions. Everything else returns 403. |
 | `health_password` | string | Password for the `/health/` diagnostics panel. **Empty string = panel disabled** (default). No login field. See [docs/health-panel.md](docs/health-panel.md). |
 | `cache_dir` | path | Folder for storing cached thumbnails. Created automatically. |

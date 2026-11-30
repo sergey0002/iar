@@ -528,6 +528,15 @@ if (!function_exists('iar_legacy_run')) {
     /** Путь к оригиналу внутри корня оригиналов; только разрешённые расширения. */
     function iar_legacy_source($cfg, $name)
     {
+        // Лексический выход из корня (`../`) — как отсутствующий файл (404),
+        // чтобы не подтверждать существование путей вне базы. Симлинк
+        // наружу остаётся отдельной веткой 403 ниже.
+        foreach (preg_split('#[\\\\/]#', $name) ?: array() as $segment) {
+            if ($segment === '..') {
+                throw new IarLegacyError(404, 'File not found.', 'Source file not found: ' . $name);
+            }
+        }
+
         $resolved = realpath($cfg['base'] . ltrim($name, '/\\'));
         if ($resolved === false) {
             throw new IarLegacyError(404, 'File not found.', 'Source file not found: ' . $name);
@@ -1541,6 +1550,22 @@ if (!function_exists('iar_legacy_run')) {
         return is_string($candidate) ? $candidate : $idat;
     }
 
+    /**
+     * Guard растеризации SVG. Вынесен отдельно, чтобы ветку «нет Imagick»
+     * можно было проверить тестом и на сборке, где расширение установлено.
+     *
+     * @param bool|null $loaded null — спросить окружение; иначе явное значение
+     */
+    function iar_legacy_require_imagick($loaded = null)
+    {
+        $available = $loaded === null
+            ? extension_loaded('imagick') && class_exists('Imagick')
+            : (bool) $loaded;
+        if (!$available) {
+            throw new IarLegacyError(500, 'Image processing failed.', 'SVG rasterization requires Imagick.');
+        }
+    }
+
     /** SVG: как есть; растеризация — только если есть Imagick. */
     function iar_legacy_render_svg($source, $params, $target, $cfg)
     {
@@ -1553,9 +1578,7 @@ if (!function_exists('iar_legacy_run')) {
             return $data;
         }
 
-        if (!extension_loaded('imagick') || !class_exists('Imagick')) {
-            throw new IarLegacyError(500, 'Image processing failed.', 'SVG rasterization requires Imagick.');
-        }
+        iar_legacy_require_imagick();
 
         // @codeCoverageIgnoreStart — требует расширение Imagick.
         try {

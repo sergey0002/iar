@@ -17,6 +17,7 @@ use App\Exception\ProcessingException;
 use App\Exception\UnsupportedFormatException;
 use App\Tests\Support\Factory;
 use App\Tests\Support\FakeRasterizer;
+use App\Tests\Support\SvgSupport;
 use Intervention\Image\Drivers\Gd\Driver;
 use Intervention\Image\ImageManager;
 use PHPUnit\Framework\TestCase;
@@ -51,7 +52,7 @@ final class ResizeServiceTest extends TestCase
     }
 
     /** @return array{0:int,1:int} */
-    private function size(string $bytes): array
+    private function imageSize(string $bytes): array
     {
         $im = imagecreatefromstring($bytes);
         self::assertNotSame(false, $im);
@@ -76,21 +77,21 @@ final class ResizeServiceTest extends TestCase
     {
         $bytes = $this->service()->render($this->site . '/photo.jpg', $this->params(300), Format::Jpg);
 
-        self::assertSame([300, 200], $this->size($bytes));
+        self::assertSame([300, 200], $this->imageSize($bytes));
     }
 
     public function testFitByHeight(): void
     {
         $bytes = $this->service()->render($this->site . '/photo.jpg', $this->params(0, 100), Format::Jpg);
 
-        self::assertSame([150, 100], $this->size($bytes));
+        self::assertSame([150, 100], $this->imageSize($bytes));
     }
 
     public function testFitDoesNotUpscale(): void
     {
         $bytes = $this->service()->render($this->site . '/photo.jpg', $this->params(5000, 5000), Format::Jpg);
 
-        self::assertSame([1200, 800], $this->size($bytes));
+        self::assertSame([1200, 800], $this->imageSize($bytes));
     }
 
     public function testCoverExactDimensions(): void
@@ -101,7 +102,7 @@ final class ResizeServiceTest extends TestCase
             Format::Jpg,
         );
 
-        self::assertSame([200, 200], $this->size($bytes));
+        self::assertSame([200, 200], $this->imageSize($bytes));
     }
 
     public function testCoverWithSingleDimensionIsSquare(): void
@@ -112,7 +113,7 @@ final class ResizeServiceTest extends TestCase
             Format::Jpg,
         );
 
-        self::assertSame([150, 150], $this->size($bytes));
+        self::assertSame([150, 150], $this->imageSize($bytes));
     }
 
     public function testCoverWithHeightOnly(): void
@@ -123,7 +124,7 @@ final class ResizeServiceTest extends TestCase
             Format::Jpg,
         );
 
-        self::assertSame([120, 120], $this->size($bytes));
+        self::assertSame([120, 120], $this->imageSize($bytes));
     }
 
     public function testResizeModeStretchesExactly(): void
@@ -134,7 +135,7 @@ final class ResizeServiceTest extends TestCase
             Format::Jpg,
         );
 
-        self::assertSame([300, 100], $this->size($bytes));
+        self::assertSame([300, 100], $this->imageSize($bytes));
     }
 
     /** m=resize растягивает точно; при одной размерности вторая остаётся исходной (как в v1). */
@@ -146,14 +147,14 @@ final class ResizeServiceTest extends TestCase
             Format::Jpg,
         );
 
-        self::assertSame([240, 800], $this->size($bytes));
+        self::assertSame([240, 800], $this->imageSize($bytes));
     }
 
     public function testNoDimensionsKeepsSize(): void
     {
         $bytes = $this->service()->render($this->site . '/photo.jpg', $this->params(), Format::Jpg);
 
-        self::assertSame([1200, 800], $this->size($bytes));
+        self::assertSame([1200, 800], $this->imageSize($bytes));
     }
 
     public function testCropTopPixels(): void
@@ -164,7 +165,7 @@ final class ResizeServiceTest extends TestCase
             Format::Png,
         );
 
-        self::assertSame([1200, 700], $this->size($bytes));
+        self::assertSame([1200, 700], $this->imageSize($bytes));
     }
 
     public function testCropBottomPercent(): void
@@ -175,7 +176,7 @@ final class ResizeServiceTest extends TestCase
             Format::Png,
         );
 
-        self::assertSame([1200, 600], $this->size($bytes));
+        self::assertSame([1200, 600], $this->imageSize($bytes));
     }
 
     public function testCropLeftPixels(): void
@@ -186,7 +187,7 @@ final class ResizeServiceTest extends TestCase
             Format::Png,
         );
 
-        self::assertSame([1000, 800], $this->size($bytes));
+        self::assertSame([1000, 800], $this->imageSize($bytes));
     }
 
     public function testCropRightPercent(): void
@@ -197,7 +198,7 @@ final class ResizeServiceTest extends TestCase
             Format::Png,
         );
 
-        self::assertSame([1080, 800], $this->size($bytes));
+        self::assertSame([1080, 800], $this->imageSize($bytes));
     }
 
     /**
@@ -212,7 +213,7 @@ final class ResizeServiceTest extends TestCase
             Format::Png,
         );
 
-        self::assertSame([1200, 40], $this->size($bytes));
+        self::assertSame([1200, 40], $this->imageSize($bytes));
         // Нижняя строка должна содержать реальные пиксели, а не чёрную заливку.
         self::assertNotSame(0x000000, $this->pixel($bytes, 600, 39));
         self::assertNotSame(0x000000, $this->pixel($bytes, 1199, 39));
@@ -226,7 +227,7 @@ final class ResizeServiceTest extends TestCase
             Format::Png,
         );
 
-        self::assertSame([1200, 1], $this->size($bytes));
+        self::assertSame([1200, 1], $this->imageSize($bytes));
     }
 
     public function testCropLargerThanImageIsClamped(): void
@@ -237,7 +238,7 @@ final class ResizeServiceTest extends TestCase
             Format::Png,
         );
 
-        self::assertSame([1, 800], $this->size($bytes));
+        self::assertSame([1, 800], $this->imageSize($bytes));
     }
 
     public function testCropThenResize(): void
@@ -248,7 +249,7 @@ final class ResizeServiceTest extends TestCase
             Format::Jpg,
         );
 
-        self::assertSame([300, 100], $this->size($bytes));
+        self::assertSame([300, 100], $this->imageSize($bytes));
     }
 
     public function testEncodePng(): void
@@ -381,14 +382,22 @@ final class ResizeServiceTest extends TestCase
 
     public function testSvgRasterizationToPng(): void
     {
+        if (!SvgSupport::imagickCanRasterize()) {
+            self::markTestSkipped('Imagick has no SVG delegate');
+        }
+
         $bytes = $this->service()->render($this->site . '/icon.svg', $this->params(40, 40), Format::Png);
 
         self::assertSame("\x89PNG", substr($bytes, 0, 4));
-        self::assertSame([40, 40], $this->size($bytes));
+        self::assertSame([40, 40], $this->imageSize($bytes));
     }
 
     public function testSvgRasterizationToJpeg(): void
     {
+        if (!SvgSupport::imagickCanRasterize()) {
+            self::markTestSkipped('Imagick has no SVG delegate');
+        }
+
         $bytes = $this->service()->render($this->site . '/icon.svg', $this->params(30, 30), Format::Jpg);
 
         self::assertSame("\xFF\xD8", substr($bytes, 0, 2));
@@ -425,7 +434,7 @@ final class ResizeServiceTest extends TestCase
         $bytes = $this->service(['max_input_megapixels' => 200])
             ->render($this->site . '/photo.jpg', $this->params(100), Format::Jpg);
 
-        self::assertSame([100, 67], $this->size($bytes));
+        self::assertSame([100, 67], $this->imageSize($bytes));
     }
 
     public function testOversizedFileIsRejected(): void
@@ -469,7 +478,7 @@ final class ResizeServiceTest extends TestCase
         $manager = new ImageManager(new Driver());
         $bytes = $this->service([], $manager)->render($this->site . '/photo.jpg', $this->params(80), Format::Jpg);
 
-        self::assertSame([80, 53], $this->size($bytes));
+        self::assertSame([80, 53], $this->imageSize($bytes));
     }
 
     /** Гравитация реально смещает окно обрезки (wide.png меняется и по вертикали). */
@@ -486,7 +495,7 @@ final class ResizeServiceTest extends TestCase
             Format::Png,
         );
 
-        self::assertSame([100, 50], $this->size($top));
+        self::assertSame([100, 50], $this->imageSize($top));
         self::assertNotSame($this->pixel($top, 50, 25), $this->pixel($bottom, 50, 25));
     }
 

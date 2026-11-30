@@ -253,8 +253,12 @@ foreach (array('size', 'ctime', 'md5') as $mode) {
 
     $ctimeBefore = (int) filectime($file);
     $bytes = (string) file_get_contents($file);
-    $middle = (int) (strlen($bytes) / 2);
-    $bytes[$middle] = $bytes[$middle] === 'A' ? 'B' : 'A';
+    // Меняем байт в COM-сегменте JPEG: декодер его игнорирует, поэтому
+    // картинка остаётся валидной, но содержимое (и md5) меняется. Правка
+    // середины файла ломает сжатые данные и уводит запрос в fallback.
+    $com = strpos($bytes, "\xFF\xFE");
+    $offset = $com === false ? (int) (strlen($bytes) / 2) : $com + 4;
+    $bytes[$offset] = $bytes[$offset] === 'A' ? 'B' : 'A';
     file_put_contents($file, $bytes);
     touch($file, $modeStamp);
     clearstatcache();

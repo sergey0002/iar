@@ -6,6 +6,7 @@ namespace App\Tests\Unit;
 
 use App\Infrastructure\ImagickRasterizer;
 use App\Tests\Support\Factory;
+use App\Tests\Support\SvgSupport;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -40,6 +41,10 @@ final class ImagickRasterizerTest extends TestCase
 
     public function testRasterizationProducesPng(): void
     {
+        if (!SvgSupport::imagickCanRasterize()) {
+            self::markTestSkipped('Imagick has no SVG delegate');
+        }
+
         $bytes = (new ImagickRasterizer())->toPng($this->site . '/icon.svg', 144, 40, 40);
 
         self::assertSame("\x89PNG", substr($bytes, 0, 4));
@@ -51,6 +56,10 @@ final class ImagickRasterizerTest extends TestCase
 
     public function testRasterizationWithoutTargetSizeKeepsNativeSize(): void
     {
+        if (!SvgSupport::imagickCanRasterize()) {
+            self::markTestSkipped('Imagick has no SVG delegate');
+        }
+
         $bytes = (new ImagickRasterizer())->toPng($this->site . '/icon.svg', 72, 0, 0);
 
         self::assertSame("\x89PNG", substr($bytes, 0, 4));
@@ -85,6 +94,10 @@ final class ImagickRasterizerTest extends TestCase
 
     public function testResourceIsClearedOnSuccess(): void
     {
+        if (!SvgSupport::imagickCanRasterize()) {
+            self::markTestSkipped('Imagick has no SVG delegate');
+        }
+
         (new ImagickRasterizer())->toPng($this->site . '/icon.svg', 72, 10, 10);
 
         if ($this->stubbed) {

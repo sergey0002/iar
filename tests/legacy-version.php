@@ -254,8 +254,12 @@ iarv_same('hit', iarv_header($md5Repeat, 'X-Iar-Cache'), 'режим md5: пов
 
 $bytes = (string) file_get_contents($file);
 $sizeBefore = strlen($bytes);
-$middle = (int) ($sizeBefore / 2);
-$bytes[$middle] = $bytes[$middle] === 'A' ? 'B' : 'A';
+// Меняем байт внутри COM-сегмента JPEG: декодер его игнорирует, поэтому
+// картинка остаётся валидной, но содержимое (и md5) меняется. Середина
+// файла — это сжатые данные, и правка там ломает декодирование.
+$com = strpos($bytes, "\xFF\xFE");
+$offset = $com === false ? (int) ($sizeBefore / 2) : $com + 4;
+$bytes[$offset] = $bytes[$offset] === 'A' ? 'B' : 'A';
 file_put_contents($file, $bytes);
 touch($file, $stamp);
 clearstatcache();

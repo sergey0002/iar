@@ -42,7 +42,7 @@ final class BootstrapTest extends TestCase
         file_put_contents($this->configFile, '<?php return ' . var_export($config, true) . ';');
     }
 
-    private function run(array $get = [], array $server = []): TestSapi
+    private function runRequest(array $get = [], array $server = []): TestSapi
     {
         $sapi = new TestSapi();
 
@@ -66,7 +66,7 @@ final class BootstrapTest extends TestCase
 
     public function testSuccessfulRequest(): void
     {
-        $sapi = $this->run(['w' => '120']);
+        $sapi = $this->runRequest(['w' => '120']);
 
         self::assertSame(200, $sapi->status);
         self::assertSame('image/jpeg', $sapi->headerValue('Content-Type'));
@@ -76,7 +76,7 @@ final class BootstrapTest extends TestCase
 
     public function testDisplayErrorsIsDisabled(): void
     {
-        $this->run(['w' => '120']);
+        $this->runRequest(['w' => '120']);
 
         self::assertSame('0', ini_get('display_errors'));
     }
@@ -84,7 +84,7 @@ final class BootstrapTest extends TestCase
     /** Аудит E-01/E-03: ошибки наружу нейтральны и без путей. */
     public function testBadRequestProducesNeutralResponse(): void
     {
-        $sapi = $this->run(['w' => 'abc']);
+        $sapi = $this->runRequest(['w' => 'abc']);
 
         self::assertSame(400, $sapi->status);
         self::assertSame("Bad request.\n", $sapi->body);
@@ -93,7 +93,7 @@ final class BootstrapTest extends TestCase
 
     public function testMethodNotAllowed(): void
     {
-        $sapi = $this->run([], ['REQUEST_METHOD' => 'POST']);
+        $sapi = $this->runRequest([], ['REQUEST_METHOD' => 'POST']);
 
         self::assertSame(405, $sapi->status);
         self::assertSame('GET, HEAD', $sapi->headerValue('Allow'));
@@ -101,14 +101,14 @@ final class BootstrapTest extends TestCase
 
     public function testNotFound(): void
     {
-        $sapi = $this->run(['name' => 'missing.jpg']);
+        $sapi = $this->runRequest(['name' => 'missing.jpg']);
 
         self::assertSame(404, $sapi->status);
     }
 
     public function testHeadRequestProducesNoBody(): void
     {
-        $sapi = $this->run(['w' => '120'], ['REQUEST_METHOD' => 'HEAD']);
+        $sapi = $this->runRequest(['w' => '120'], ['REQUEST_METHOD' => 'HEAD']);
 
         self::assertSame(200, $sapi->status);
         self::assertSame('', $sapi->body);
@@ -116,7 +116,7 @@ final class BootstrapTest extends TestCase
 
     public function testHeadErrorProducesNoBody(): void
     {
-        $sapi = $this->run(['w' => 'abc'], ['REQUEST_METHOD' => 'HEAD']);
+        $sapi = $this->runRequest(['w' => 'abc'], ['REQUEST_METHOD' => 'HEAD']);
 
         self::assertSame(400, $sapi->status);
         self::assertSame('', $sapi->body);
@@ -129,7 +129,7 @@ final class BootstrapTest extends TestCase
     public function testInvalidConfigFallsBackToOriginal(): void
     {
         $this->writeConfig(['images_base_dir' => $this->site . '/does-not-exist']);
-        $sapi = $this->run(['w' => '120']);
+        $sapi = $this->runRequest(['w' => '120']);
 
         self::assertSame(200, $sapi->status);
         self::assertSame('original', $sapi->headerValue('X-Iar-Fallback'));
@@ -141,7 +141,7 @@ final class BootstrapTest extends TestCase
     public function testInvalidConfigWithoutOriginalIsNeutral500(): void
     {
         $this->writeConfig(['images_base_dir' => $this->site . '/does-not-exist']);
-        $sapi = $this->run(['name' => 'missing.jpg', 'w' => '120']);
+        $sapi = $this->runRequest(['name' => 'missing.jpg', 'w' => '120']);
 
         self::assertSame(500, $sapi->status);
         self::assertSame("Internal error.\n", $sapi->body);
@@ -150,7 +150,7 @@ final class BootstrapTest extends TestCase
     public function testUnexpectedThrowableFallsBackToOriginalWithoutLeakingDetails(): void
     {
         file_put_contents($this->configFile, '<?php throw new RuntimeException("secret path /var/www");');
-        $sapi = $this->run(['w' => '120']);
+        $sapi = $this->runRequest(['w' => '120']);
 
         self::assertSame(200, $sapi->status);
         self::assertSame('original', $sapi->headerValue('X-Iar-Fallback'));
@@ -160,7 +160,7 @@ final class BootstrapTest extends TestCase
     /** Клиентские ошибки оригинал НЕ отдают: иначе обход белого списка. */
     public function testForbiddenExtensionIsNotReplacedByOriginal(): void
     {
-        $sapi = $this->run(['name' => 'secret.txt']);
+        $sapi = $this->runRequest(['name' => 'secret.txt']);
 
         self::assertSame(403, $sapi->status);
         self::assertNull($sapi->headerValue('X-Iar-Fallback'));
@@ -170,7 +170,7 @@ final class BootstrapTest extends TestCase
     public function testLoggingAtInfoLevelWritesRequestEvents(): void
     {
         $this->writeConfig(['logging' => true, 'log_level' => 'info']);
-        $this->run(['w' => '120']);
+        $this->runRequest(['w' => '120']);
 
         self::assertFileExists($this->site . '/log/' . date('Y-m-d') . '.log');
     }
@@ -178,7 +178,7 @@ final class BootstrapTest extends TestCase
     public function testLoggingAtErrorLevelWritesNothingOnSuccess(): void
     {
         $this->writeConfig(['logging' => true]);
-        $this->run(['w' => '120']);
+        $this->runRequest(['w' => '120']);
 
         self::assertDirectoryDoesNotExist($this->site . '/log');
     }
@@ -186,7 +186,7 @@ final class BootstrapTest extends TestCase
     public function testLoggingAtErrorLevelWritesFailureWithReason(): void
     {
         $this->writeConfig(['logging' => true, 'images_base_dir' => $this->site . '/nope']);
-        $this->run(['w' => '120']);
+        $this->runRequest(['w' => '120']);
 
         $content = (string) file_get_contents($this->site . '/log/' . date('Y-m-d') . '.log');
         self::assertStringContainsString('"event":"fail"', $content);
@@ -196,7 +196,7 @@ final class BootstrapTest extends TestCase
 
     public function testLoggingDisabledWritesNothing(): void
     {
-        $this->run(['w' => '120']);
+        $this->runRequest(['w' => '120']);
 
         self::assertDirectoryDoesNotExist($this->site . '/log');
     }
@@ -509,7 +509,7 @@ final class BootstrapTest extends TestCase
     public function testAliasAndServeResizedImage(): void
     {
         $this->writeAliases(['aliases' => ['z' => 'nested/www'], 'macros' => ['enabled' => true]]);
-        $sapi = $this->run(['name' => 'z/x-60/photo.jpg']);
+        $sapi = $this->runRequest(['name' => 'z/x-60/photo.jpg']);
 
         self::assertSame(200, $sapi->status);
         self::assertSame('image/jpeg', $sapi->headerValue('Content-Type'));
@@ -521,8 +521,8 @@ final class BootstrapTest extends TestCase
     public function testPresetFolderIsRemovedFromCacheKeyPath(): void
     {
         $this->writeAliases(['presets' => ['thumb' => ['w' => 40]]]);
-        $first = $this->run(['name' => 'thumb/photo.jpg']);
-        $second = $this->run(['name' => 'thumb/photo.jpg']);
+        $first = $this->runRequest(['name' => 'thumb/photo.jpg']);
+        $second = $this->runRequest(['name' => 'thumb/photo.jpg']);
 
         self::assertSame('miss', $first->headerValue('X-Iar-Cache'));
         self::assertSame('hit', $second->headerValue('X-Iar-Cache'));
@@ -533,7 +533,7 @@ final class BootstrapTest extends TestCase
     {
         file_put_contents($this->site . '/aliases.json', '{oops');
         $this->writeConfig(['logging' => true, 'log_level' => 'error']);
-        $sapi = $this->run(['name' => 'photo.jpg', 'w' => '30']);
+        $sapi = $this->runRequest(['name' => 'photo.jpg', 'w' => '30']);
 
         self::assertSame(200, $sapi->status);
         self::assertSame('miss', $sapi->headerValue('X-Iar-Cache'));
@@ -546,7 +546,7 @@ final class BootstrapTest extends TestCase
     public function testBrokenAliasesJsonDoesNotBreakAliasedLookingPath(): void
     {
         file_put_contents($this->site . '/aliases.json', '{oops');
-        $sapi = $this->run(['name' => 'nested/www/photo.jpg', 'w' => '30']);
+        $sapi = $this->runRequest(['name' => 'nested/www/photo.jpg', 'w' => '30']);
 
         self::assertSame(200, $sapi->status);
     }
@@ -554,7 +554,7 @@ final class BootstrapTest extends TestCase
     public function testAliasesAreDisabledByFlag(): void
     {
         $this->writeAliases(['enabled' => false, 'aliases' => ['z' => 'nested/www']]);
-        $sapi = $this->run(['name' => 'z/photo.jpg', 'w' => '30']);
+        $sapi = $this->runRequest(['name' => 'z/photo.jpg', 'w' => '30']);
 
         self::assertSame(404, $sapi->status);
     }
@@ -596,7 +596,7 @@ final class BootstrapTest extends TestCase
     {
         $this->writeAliases(['aliases' => ['z' => 'nested/www']]);
         $this->writeConfig(['images_base_dir' => $this->site . '/does-not-exist']);
-        $sapi = $this->run(['name' => 'z/photo.jpg', 'w' => '120']);
+        $sapi = $this->runRequest(['name' => 'z/photo.jpg', 'w' => '120']);
 
         self::assertSame(200, $sapi->status);
         self::assertSame('original', $sapi->headerValue('X-Iar-Fallback'));
@@ -606,7 +606,7 @@ final class BootstrapTest extends TestCase
     public function testEmergencyRouterToleratesThrowingConfig(): void
     {
         file_put_contents($this->configFile, '<?php throw new RuntimeException("broken");');
-        $sapi = $this->run(['name' => 'photo.jpg', 'w' => '120']);
+        $sapi = $this->runRequest(['name' => 'photo.jpg', 'w' => '120']);
 
         self::assertSame(200, $sapi->status);
         self::assertSame('original', $sapi->headerValue('X-Iar-Fallback'));
@@ -618,7 +618,7 @@ final class BootstrapTest extends TestCase
             'images_base_dir' => $this->site . '/does-not-exist',
             'aliases_file' => ['not a string'],
         ]);
-        $sapi = $this->run(['name' => 'photo.jpg', 'w' => '120']);
+        $sapi = $this->runRequest(['name' => 'photo.jpg', 'w' => '120']);
 
         self::assertSame(200, $sapi->status);
         self::assertSame('original', $sapi->headerValue('X-Iar-Fallback'));

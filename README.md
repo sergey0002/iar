@@ -291,7 +291,7 @@ return [
     // === Optimization & Caching ===
     'lossless'           => false,    // true = maximum quality mode (quality 100)
     'auto_format'        => true,     // Auto-select WebP/AVIF by Accept header
-    'cache_invalidation' => 'mtime',  // 'mtime' (source date + byte size + ctime) | 'off' (eternal cache)
+    'cache_invalidation' => 'ctime',  // 'size' | 'ctime' | 'md5' | 'off' — how freshness is checked
     'cache_auto_clean'   => true,     // Delete old cache versions on source update
     'redirect_to_cache'  => true,     // true = 302/301 redirect to cached file (fastest)
     'static_mode'        => false,    // true = skip the version check, serve cache blindly (301)
@@ -326,7 +326,7 @@ return [
 | `default_gravity` | `center` / ... | Default crop anchor for `cover` mode when `g` is not provided. |
 | `lossless` | bool | `true` = maximum quality for all formats (JPEG/WebP/AVIF quality=100, PNG no compression). |
 | `auto_format` | bool | Automatically serve WebP / AVIF if the browser supports it via `Accept`. |
-| `cache_invalidation` | `mtime` / `off` | `mtime` — regenerate cache when the source changes: version = date + byte size + `ctime`, all from a single `stat()`. `off` — eternal cache. |
+| `cache_invalidation` | `size` / `ctime` / `md5` / `off` | How a change of the original is detected. `size` — date + byte size (one `stat`). **`ctime` (default)** — date + size + ctime (one `stat`, also catches same-size rewrites). `md5` — content hash: reads the whole file on every request (≈18× slower at 1 MB, ≈90× at 4 MB) but is exact. `off` — eternal cache. The old `mtime` value means `ctime`. See [docs/version-control.md](docs/version-control.md). |
 | `cache_auto_clean` | bool | Delete old cache versions when the source file is updated. |
 | `redirect_to_cache` | bool | `true` = PHP issues a 302/301 redirect to the cached static file. `false` = stream via PHP. |
 | `static_mode` | bool | `true` = skip the version check entirely (maximum I/O savings). Uses 301 redirect. Best for assets that never change. |
@@ -346,7 +346,7 @@ return [
 
 | Mode | Config | Behavior | Best For |
 | :--- | :--- | :--- | :--- |
-| **Normal** | defaults | version check (date + size + ctime) + 302 redirect | Changing assets |
+| **Normal** | defaults | version check (`size`/`ctime`/`md5`) + 302 redirect | Changing assets |
 | **Static** | `static_mode: true` | No version check + 301 redirect | Immutable assets |
 | **Dev** | `disable_cache: true` | Always regenerate, no redirect | Development |
 
@@ -365,7 +365,7 @@ return [
 | **Cache Redirect** | PHP redirects to the static cached file for Apache to serve directly. |
 | **Static Mode** | Zero I/O overhead mode for immutable assets. |
 | **Dev Mode** | `disable_cache` for always-fresh results during development. |
-| **Cache Invalidation** | Automatic when the source changes: date + byte size + `ctime` in the cache file name. Catches replacements that keep the old timestamp (`cp -p`, `rsync --times`). |
+| **Cache Invalidation** | Automatic when the source changes. Configurable marker: date + size (`size`), plus ctime (`ctime`, default), or a content hash (`md5`). Catches replacements that keep the old timestamp (`cp -p`, `rsync --times`). |
 | **ETag / 304** | Full browser caching protocol support. |
 | **Progressive JPEG** | Smooth top-to-bottom loading experience. |
 | **Smart PNG Indexed** | Automatic palette mode for small PNG (30–70% savings). |
@@ -404,8 +404,11 @@ Flow: `resolveSource` (realpath + whitelist) → params → target format → so
 (or redirect to the static file).
 
 The cache key includes the **full relative path** of the source, dimensions,
-mode, gravity, crop, the **source version** (`{mtime}-{size}-{ctime}`) and a fingerprint
-of quality settings — collisions between `/photo.jpg` and `/www/photo.jpg` are no longer possible.
+mode, gravity, crop, the **source version** and a fingerprint of quality settings —
+collisions between `/photo.jpg` and `/www/photo.jpg` are no longer possible.
+
+The version depends on `cache_invalidation`: `{date}-{size}` (`size`),
+`{date}-{size}-{ctime}` (`ctime`, default) or `{md5 of contents}` (`md5`).
 
 The version is per-file version control: a changed original changes the variant name,
 the ETag and the static URL, so a browser cannot show a stale image. All three fields come
@@ -468,10 +471,10 @@ wipe → regeneration**, DoS limits, SVG CSP, cache write failures, worker races
 fatal errors, and `aliases.json` routing (precedence, cross-engine parity,
 broken JSON).
 
-Current results: **687 unit tests** (684 passed, 3 skipped — GD without AVIF and two
+Current results: **710 unit tests** (707 passed, 3 skipped — GD without AVIF and two
 `ctime` tests that cannot be reproduced on the WebAssembly filesystem),
-**67 of 67** HTTP scenarios, line coverage **1463/1463 = 100 %**, PHP **7.0 → 8.4**
-with no failures (83–85 policy checks plus 28 version-freshness checks on every version). Reports: [`docs/policies-audit.md`](docs/policies-audit.md)
+**70 of 70** HTTP scenarios, line coverage **1485/1485 = 100 %**, PHP **7.0 → 8.4**
+with no failures (83–85 policy checks plus 40 version-freshness checks on every version). Reports: [`docs/policies-audit.md`](docs/policies-audit.md)
 and [`docs/implementation-report.md`](docs/implementation-report.md).
 
 ---

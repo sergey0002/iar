@@ -1049,4 +1049,121 @@ final class ApplicationTest extends TestCase
         self::assertCount(1, $files);
         self::assertStringContainsString('_0_', basename($files[0]));
     }
+
+    /** Режим 'size': в имени файла только дата и вес, без ctime. */
+    public function testSizeModeOmitsCtimeFromCacheName(): void
+    {
+        $this->handle($this->app(['cache_invalidation' => 'size']), ['w' => '160']);
+        $files = glob($this->site . '/cache/photo__160x0*') ?: [];
+        self::assertCount(1, $files);
+
+        $stat = stat($this->site . '/photo.jpg');
+        self::assertStringContainsString('_' . $stat['mtime'] . '-' . $stat['size'] . '_', basename($files[0]));
+        self::assertStringNotContainsString('-' . $stat['ctime'] . '_', basename($files[0]));
+    }
+
+    /** Режим 'md5': версия — хеш содержимого, а не поля stat. */
+    public function testMd5ModeUsesContentHashAsVersion(): void
+    {
+        $this->handle($this->app(['cache_invalidation' => 'md5']), ['w' => '180']);
+        $files = glob($this->site . '/cache/photo__180x0*') ?: [];
+        self::assertCount(1, $files);
+
+        $hash = md5_file($this->site . '/photo.jpg');
+        self::assertStringContainsString('_' . $hash . '_', basename($files[0]));
+    }
+
+    /** Режим 'md5' ловит перезапись того же веса с той же датой — то, что не видит 'size'. */
+    public function testMd5ModeRebuildsOnSameSizeRewriteWithSameMtime(): void
+    {
+        $file = $this->site . '/photo.jpg';
+        $before = $this->handle($this->app(['cache_invalidation' => 'md5']), ['w' => '240']);
+        $mtime = (int) filemtime($file);
+        $size = (int) filesize($file);
+
+        $bytes = (string) file_get_contents($file);
+        $middle = intdiv(strlen($bytes), 2);
+        $bytes[$middle] = $bytes[$middle] === 'A' ? 'B' : 'A';
+        file_put_contents($file, $bytes);
+        touch($file, $mtime);
+        clearstatcache();
+        self::assertSame($size, (int) filesize($file));
+
+        $resizer = new FakeResizer('MD5-NEW');
+        $after = $this->handle($this->app(['cache_invalidation' => 'md5'], $resizer), ['w' => '240']);
+
+        self::assertSame('miss', $after->headerValue('X-Iar-Cache'));
+        self::assertSame('MD5-NEW', $after->body);
+        self::assertNotSame($before->headerValue('ETag'), $after->headerValue('ETag'));
+        self::assertSame(1, $resizer->calls);
+        self::assertCount(1, glob($this->site . '/cache/photo__240x0*') ?: []);
+    }
+
+    /** Режим 'md5' не отменяет мгновенную отдачу: повтор того же содержимого — hit. */
+    public function testMd5ModeSecondRequestIsHit(): void
+    {
+        $app = $this->app(['cache_invalidation' => 'md5']);
+        $this->handle($app, ['w' => '260']);
+        $again = $this->handle($app, ['w' => '260']);
+
+        self::assertSame('hit', $again->headerValue('X-Iar-Cache'));
+    }
+
+    /** Осознанная цена режима 'size': перезапись того же веса он не замечает. */
+    public function testSizeModeDoesNotSeeSameSizeRewrite(): void
+    {
+        $file = $this->site . '/photo.jpg';
+        $app = $this->app(['cache_invalidation' => 'size']);
+        $this->handle($app, ['w' => '280']);
+        $mtime = (int) filemtime($file);
+
+        $bytes = (string) file_get_contents($file);
+        $middle = intdiv(strlen($bytes), 2);
+        $bytes[$middle] = $bytes[$middle] === 'A' ? 'B' : 'A';
+        file_put_contents($file, $bytes);
+        touch($file, $mtime);
+        clearstatcache();
+
+        $again = $this->handle($app, ['w' => '280']);
+        self::assertSame('hit', $again->headerValue('X-Iar-Cache'));
+    }
+
+    /** Режим 'md5' тоже вытесняет варианты прошлых версий. */
+    public function testMd5ModeCleansOldVersions(): void
+    {
+        $file = $this->site . '/photo.jpg';
+        $this->handle($this->app(['cache_invalidation' => 'md5']), ['w' => '320']);
+        $this->handle($this->app(['cache_invalidation' => 'md5']), ['w' => '330']);
+        self::assertCount(2, glob($this->site . '/cache/photo__*') ?: []);
+
+        Fixtures::square($file, 400);
+        $this->handle($this->app(['cache_invalidation' => 'md5']), ['w' => '320']);
+
+        self::assertCount(1, glob($this->site . '/cache/photo__*') ?: []);
+    }
+
+    /**
+     * Оригинал исчез между проверкой пути и чтением версии (гонка с чужим
+     * процессом): версия нулевая, запрос не падает. Проверяем приватный шаг
+     * напрямую — в обычном запросе такое состояние не воспроизвести.
+     */
+    public function testMissingSourceYieldsZeroVersion(): void
+    {
+        $method = new \ReflectionMethod(Application::class, 'resolveVersion');
+        $method->setAccessible(true);
+        $absent = $this->site . '/gone.jpg';
+
+        self::assertSame([0, 0, 0, ''], $method->invoke($this->app(), $absent));
+        self::assertSame([0, 0, 0, ''], $method->invoke($this->app(['cache_invalidation' => 'size']), $absent));
+        self::assertSame([0, 0, 0, ''], $method->invoke($this->app(['cache_invalidation' => 'md5']), $absent));
+    }
+
+    /** В режиме md5 нечитаемый оригинал даёт пустую метку, а не падение. */
+    public function testContentHashOfMissingFileIsEmpty(): void
+    {
+        $method = new \ReflectionMethod(Application::class, 'contentHash');
+        $method->setAccessible(true);
+
+        self::assertSame('', $method->invoke($this->app(['cache_invalidation' => 'md5']), $this->site . '/gone.jpg'));
+    }
 }

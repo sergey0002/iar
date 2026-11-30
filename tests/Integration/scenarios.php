@@ -18,7 +18,7 @@ declare(strict_types=1);
  *   image_size, cache_files, log_dir_exists, log_lines, log_contains.
  * Ключи шага: get, server, action, use_previous_etag.
  * Действия: wipe_cache, touch_source, replace_source_same_mtime, lower_quality,
- *           break_vendor, break_engine.
+ *           break_vendor, break_engine, rewrite_source_same_size.
  * requires: '' | 'webp' | 'avif' | 'imagick' — сценарий пропускается без расширения.
  * aliases: содержимое aliases.json площадки (массив или сырая строка).
  * engine: 'legacy' — все шаги сценария идут через движок без зависимостей.
@@ -604,4 +604,59 @@ return [
             'header_differs_from_previous' => ['ETag' => 'ETag'],
         ], [], 'replace_source_same_mtime'),
     ], [], '', [], 'legacy'),
+
+    // -----------------------------------------------------------------
+    // Режимы проверки версии: size / ctime / md5 (переключатель в конфиге)
+    // -----------------------------------------------------------------
+
+    $scenario('md5 mode rebuilds when only contents change', [
+        $step(['name' => 'photo.jpg', 'w' => '300'], [
+            'status' => 200,
+            'image_size' => [300, 200],
+            'headers' => ['X-Iar-Cache' => 'miss'],
+        ]),
+        $step(['name' => 'photo.jpg', 'w' => '300'], [
+            'status' => 200,
+            'headers' => ['X-Iar-Cache' => 'hit'],
+            'header_same_as_previous' => ['ETag' => 'ETag'],
+        ]),
+        $step(['name' => 'photo.jpg', 'w' => '300'], [
+            'status' => 200,
+            'headers' => ['X-Iar-Cache' => 'miss'],
+            'header_differs_from_previous' => ['ETag' => 'ETag'],
+            'cache_files' => ['prefix' => 'photo__300x0', 'count' => 1],
+        ], [], 'rewrite_source_same_size'),
+    ], ['cache_invalidation' => 'md5']),
+
+    $scenario('size mode keeps the cheaper marker without ctime', [
+        $step(['name' => 'photo.jpg', 'w' => '240'], [
+            'status' => 200,
+            'image_size' => [240, 160],
+            'headers' => ['X-Iar-Cache' => 'miss'],
+        ]),
+        $step(['name' => 'photo.jpg', 'w' => '240'], [
+            'status' => 200,
+            'headers' => ['X-Iar-Cache' => 'hit'],
+            'cache_files' => ['prefix' => 'photo__240x0', 'count' => 1],
+        ]),
+        $step(['name' => 'photo.jpg', 'w' => '240'], [
+            'status' => 200,
+            'image_size' => [240, 240],
+            'headers' => ['X-Iar-Cache' => 'miss'],
+        ], [], 'replace_source_same_mtime'),
+    ], ['cache_invalidation' => 'size']),
+
+    $scenario('md5 mode works on the dependency-free engine', [
+        $step(['name' => 'photo.jpg', 'w' => '200'], [
+            'status' => 200,
+            'image_size' => [200, 133],
+            'headers' => ['X-Iar-Cache' => 'miss', 'X-Iar-Engine' => 'legacy'],
+        ]),
+        $step(['name' => 'photo.jpg', 'w' => '200'], [
+            'status' => 200,
+            'headers' => ['X-Iar-Cache' => 'miss'],
+            'header_differs_from_previous' => ['ETag' => 'ETag'],
+            'cache_files' => ['prefix' => 'photo__200x0', 'count' => 1],
+        ], [], 'rewrite_source_same_size'),
+    ], ['cache_invalidation' => 'md5'], '', [], 'legacy'),
 ];

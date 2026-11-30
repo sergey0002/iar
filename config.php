@@ -47,10 +47,16 @@ return [
     // === Форматы и кеширование ===
     'lossless' => false,
     'auto_format' => true,          // авто-WebP/AVIF по Accept (GIF не конвертируется — анимация)
-    'cache_invalidation' => 'mtime', // 'mtime' | 'off'
+    // Чем проверяем, что оригинал изменился (см. docs/version-control.md):
+    //   'size'  = дата + размер в байтах        — один stat, самый дешёвый
+    //   'ctime' = дата + размер + ctime         — один stat, ловит и перезапись того же веса (по умолчанию)
+    //   'md5'   = хеш содержимого               — читает весь файл на каждом запросе, зато абсолютная точность
+    //   'off'   = не проверять (вечный кеш)
+    // Прежнее значение 'mtime' принимается и означает 'ctime'.
+    'cache_invalidation' => 'ctime',
     'cache_auto_clean' => true,     // удалять устаревшие варианты оригинала (все размеры)
     'redirect_to_cache' => true,    // редирект на статичный файл кеша (быстрее, воркер свободен)
-    'static_mode' => false,         // true = без проверки mtime, 301, immutable
+    'static_mode' => false,         // true = без проверки версии, 301, immutable
     'disable_cache' => false,       // true = всегда перегенерировать (разработка)
     'cache_key_config_hash' => true, // смена качества инвалидирует кеш
 

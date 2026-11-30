@@ -220,6 +220,54 @@ $off = $plan(array('name' => 'photo.jpg', 'w' => '55'), $cfgOff);
 iarv_ok(strpos(basename($off['file']), '_0_') !== false, 'invalidation=off — версия нулевая');
 
 // ---------------------------------------------------------------------------
+// 6. Переключатель режима проверки: size | ctime | md5 | off.
+// ---------------------------------------------------------------------------
+
+iarv_same('ctime', $cfg['cache_invalidation'], 'режим по умолчанию — дата + размер + ctime');
+$cfgAlias = $writeConfig(array('cache_invalidation' => 'mtime'));
+iarv_same('ctime', $cfgAlias['cache_invalidation'], 'прежнее значение mtime принято как ctime');
+$cfgUnknown = $writeConfig(array('cache_invalidation' => 'sha256'));
+iarv_same('ctime', $cfgUnknown['cache_invalidation'], 'неизвестный режим откатывается к ctime');
+
+// size: дата + вес, поле ctime не используется.
+$cfgSize = $writeConfig(array('cache_invalidation' => 'size'));
+iarv_paint($file, 120, 80, 11, 22, 33);
+touch($file, $stamp);
+clearstatcache();
+$sizeStat = iar_legacy_stat($file, 'size');
+iarv_same(0, $sizeStat[2], 'в режиме size поле ctime нулевое');
+$sizeMode = $plan(array('name' => 'photo.jpg', 'w' => '65'), $cfgSize);
+iarv_ok(
+    strpos(basename($sizeMode['file']), '_' . $sizeStat[0] . '-' . $sizeStat[1] . '_') !== false,
+    'режим size: в имени дата и вес'
+);
+
+// md5: версия — хеш содержимого; ловит перезапись того же веса с той же датой.
+$cfgMd5 = $writeConfig(array('cache_invalidation' => 'md5'));
+$md5First = $plan(array('name' => 'photo.jpg', 'w' => '70'), $cfgMd5);
+iarv_ok(
+    strpos(basename($md5First['file']), '_' . md5_file($file) . '_') !== false,
+    'режим md5: в имени хеш содержимого'
+);
+$md5Repeat = $plan(array('name' => 'photo.jpg', 'w' => '70'), $cfgMd5);
+iarv_same('hit', iarv_header($md5Repeat, 'X-Iar-Cache'), 'режим md5: повтор того же содержимого — hit');
+
+$bytes = (string) file_get_contents($file);
+$sizeBefore = strlen($bytes);
+$middle = (int) ($sizeBefore / 2);
+$bytes[$middle] = $bytes[$middle] === 'A' ? 'B' : 'A';
+file_put_contents($file, $bytes);
+touch($file, $stamp);
+clearstatcache();
+iarv_same($sizeBefore, (int) filesize($file), 'перезапись сохранила вес файла');
+iarv_same($stamp, (int) filemtime($file), 'перезапись сохранила дату файла');
+
+$md5After = $plan(array('name' => 'photo.jpg', 'w' => '70'), $cfgMd5);
+iarv_same('miss', iarv_header($md5After, 'X-Iar-Cache'), 'режим md5 ловит смену содержимого при тех же дате и весе');
+iarv_ok(iarv_header($md5First, 'ETag') !== iarv_header($md5After, 'ETag'), 'режим md5: ETag изменился');
+iarv_same(1, count(glob($site . '/cache/photo__70x0*')), 'режим md5: старый вариант вытеснен');
+
+// ---------------------------------------------------------------------------
 
 iarv_rrmdir($site);
 

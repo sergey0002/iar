@@ -24,6 +24,7 @@ final class CacheKey
         string $qualityFingerprint = '',
         int $size = 0,
         int $ctime = 0,
+        string $contentHash = '',
     ): string {
         $relative = self::relativePath($filePath, $baseDir);
         $hash = md5($relative);
@@ -34,7 +35,7 @@ final class CacheKey
             . ($params->crop !== null ? $params->crop->suffix() : '')
             . $params->modeSuffix()
             . '__' . $hash
-            . '_' . self::version($mtime, $size, $ctime)
+            . '_' . self::version($mtime, $size, $ctime, $contentHash)
             . $qualityFingerprint;
     }
 
@@ -48,9 +49,16 @@ final class CacheKey
      *
      * Все три числа приходят из ОДНОГО stat(), поэтому проверка бесплатна:
      * ни чтения содержимого, ни дополнительных системных вызовов.
+     *
+     * Режим 'md5' (по выбору владельца сайта) подменяет метку хешем содержимого:
+     * абсолютная точность ценой чтения всего файла на каждом запросе.
      */
-    public static function version(int $mtime, int $size = 0, int $ctime = 0): string
+    public static function version(int $mtime, int $size = 0, int $ctime = 0, string $contentHash = ''): string
     {
+        if ($contentHash !== '') {
+            return $contentHash;
+        }
+
         $version = (string) $mtime;
         if ($size > 0) {
             $version .= '-' . $size;

@@ -182,4 +182,24 @@ final class CacheKeyTest extends TestCase
 
         self::assertSame($a, $b);
     }
+
+    /** Режим md5: метка версии — хеш содержимого, поля stat не участвуют. */
+    public function testContentHashReplacesStatVersion(): void
+    {
+        $hash = md5('image-bytes');
+
+        self::assertSame($hash, CacheKey::version(100, 2048, 101, $hash));
+        self::assertSame($hash, CacheKey::version(0, 0, 0, $hash));
+        self::assertSame('100-2048-101', CacheKey::version(100, 2048, 101, ''));
+    }
+
+    public function testKeyWithContentHashMatchesAcrossCalls(): void
+    {
+        $hash = md5('image-bytes');
+        $a = CacheKey::build($this->base . 'photo.jpg', $this->base, $this->params(), 0, '_ff00ff00', 0, 0, $hash);
+        $b = CacheKey::build($this->base . 'photo.jpg', $this->base, $this->params(), 999, '_ff00ff00', 123, 456, $hash);
+
+        self::assertSame($a, $b);
+        self::assertStringContainsString('_' . $hash . '_ff00ff00', $a);
+    }
 }

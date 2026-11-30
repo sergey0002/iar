@@ -176,9 +176,14 @@ if (!function_exists('iar_legacy_run')) {
             $level = 'error';
         }
 
-        $invalidation = iar_legacy_str($raw, 'cache_invalidation', 'mtime');
-        if (!in_array($invalidation, array('mtime', 'off'), true)) {
-            $invalidation = 'mtime';
+        // Режим проверки версии: size | ctime | md5 | off.
+        // 'mtime' — прежнее имя режима по умолчанию, принимается как 'ctime'.
+        $invalidation = strtolower(iar_legacy_str($raw, 'cache_invalidation', 'ctime'));
+        if ($invalidation === 'mtime') {
+            $invalidation = 'ctime';
+        }
+        if (!in_array($invalidation, array('size', 'ctime', 'md5', 'off'), true)) {
+            $invalidation = 'ctime';
         }
 
         $mode = strtolower(iar_legacy_str($raw, 'default_mode', 'fit'));
@@ -681,14 +686,14 @@ if (!function_exists('iar_legacy_run')) {
         return $suffix;
     }
 
-    function iar_legacy_key($source, $cfg, $params, $mtime, $size = 0, $ctime = 0)
+    function iar_legacy_key($source, $cfg, $params, $mtime, $size = 0, $ctime = 0, $contentHash = '')
     {
         return pathinfo($source, PATHINFO_FILENAME)
             . '__' . $params['width'] . 'x' . $params['height']
             . iar_legacy_crop_suffix($params['crop'])
             . iar_legacy_mode_suffix($params)
             . '__' . md5(iar_legacy_relative($source, $cfg['base']))
-            . '_' . iar_legacy_version($mtime, $size, $ctime)
+            . '_' . iar_legacy_version($mtime, $size, $ctime, $contentHash)
             . iar_legacy_fingerprint($cfg);
     }
 
@@ -696,8 +701,12 @@ if (!function_exists('iar_legacy_run')) {
      * Метка версии оригинала: mtime-размер-ctime. Формат обязан совпадать
      * с App\Infrastructure\CacheKey::version() — кеш общий на два движка.
      */
-    function iar_legacy_version($mtime, $size = 0, $ctime = 0)
+    function iar_legacy_version($mtime, $size = 0, $ctime = 0, $contentHash = '')
     {
+        if ($contentHash !== '') {
+            return $contentHash;
+        }
+
         $version = (string) $mtime;
         if ($size > 0) {
             $version .= '-' . $size;
@@ -712,15 +721,31 @@ if (!function_exists('iar_legacy_run')) {
     /**
      * Версия оригинала одним stat(): дата, размер в байтах, ctime.
      * Содержимое не читается — мгновенный cache hit сохраняется.
+     * В режиме 'size' поле ctime не используется и возвращается нулём.
      */
-    function iar_legacy_stat($source)
+    function iar_legacy_stat($source, $mode = 'ctime')
     {
         $stat = @stat($source);
         if ($stat === false) {
             return array(0, 0, 0);
         }
 
-        return array((int) $stat['mtime'], (int) $stat['size'], (int) $stat['ctime']);
+        return array(
+            (int) $stat['mtime'],
+            (int) $stat['size'],
+            $mode === 'ctime' ? (int) $stat['ctime'] : 0,
+        );
+    }
+
+    /**
+     * Единственное место, где содержимое читается ради версии, — режим 'md5'.
+     * По умолчанию выключен: цена — чтение всего оригинала на каждом запросе.
+     */
+    function iar_legacy_content_hash($source)
+    {
+        $hash = @md5_file($source);
+
+        return $hash === false ? '' : $hash;
     }
 
     function iar_legacy_hash_marker($source, $base)
@@ -843,18 +868,26 @@ if (!function_exists('iar_legacy_run')) {
             return iar_legacy_error_response($e, $head);
         }
 
-        list($mtime, $size, $ctime) = ($cfg['static_mode'] || $cfg['cache_invalidation'] !== 'mtime')
-            ? array(0, 0, 0)
-            : iar_legacy_stat($source);
+        $versionMode = $cfg['cache_invalidation'];
+        $versionOff = $cfg['static_mode'] || $versionMode === 'off';
+        $contentHash = '';
+        if ($versionOff) {
+            list($mtime, $size, $ctime) = array(0, 0, 0);
+        } elseif ($versionMode === 'md5') {
+            list($mtime, $size, $ctime) = array(0, 0, 0);
+            $contentHash = iar_legacy_content_hash($source);
+        } else {
+            list($mtime, $size, $ctime) = iar_legacy_stat($source, $versionMode);
+        }
 
-        $key = iar_legacy_key($source, $cfg, $params, $mtime, $size, $ctime);
+        $key = iar_legacy_key($source, $cfg, $params, $mtime, $size, $ctime, $contentHash);
         $ext = iar_legacy_cache_ext($target);
         $cachePath = $cfg['cache_dir'] . DIRECTORY_SEPARATOR . $key . '.' . $ext;
 
         $hit = !$cfg['disable_cache'] && is_file($cachePath);
         if (!$hit) {
             try {
-                $hit = !iar_legacy_generate($source, $sourceExt, $cachePath, $key, $params, $target, $cfg, $mtime, null, $size, $ctime);
+                $hit = !iar_legacy_generate($source, $sourceExt, $cachePath, $key, $params, $target, $cfg, $mtime, null, $size, $ctime, $contentHash);
             } catch (IarLegacyError $e) {
                 if ($e->status() < 500) {
                     return iar_legacy_error_response($e, $head);
@@ -991,17 +1024,17 @@ if (!function_exists('iar_legacy_run')) {
     // =====================================================================
 
     /** @return bool true — файл создан этим запросом, false — уже существовал. */
-    function iar_legacy_generate($source, $sourceExt, $cachePath, $key, $params, $target, $cfg, $mtime, $renderer = null, $size = 0, $ctime = 0)
+    function iar_legacy_generate($source, $sourceExt, $cachePath, $key, $params, $target, $cfg, $mtime, $renderer = null, $size = 0, $ctime = 0, $contentHash = '')
     {
         iar_legacy_ensure_dir($cfg['cache_dir']);
 
-        if ($cfg['cache_auto_clean'] && $mtime > 0) {
+        if ($cfg['cache_auto_clean'] && ($mtime > 0 || $contentHash !== '')) {
             iar_legacy_clean_old(
                 $cfg['cache_dir'],
                 pathinfo($source, PATHINFO_FILENAME) . '__',
                 iar_legacy_hash_marker($source, $cfg['base']),
                 basename($cachePath),
-                iar_legacy_version($mtime, $size, $ctime) . iar_legacy_fingerprint($cfg) . '.'
+                iar_legacy_version($mtime, $size, $ctime, $contentHash) . iar_legacy_fingerprint($cfg) . '.'
             );
         }
 

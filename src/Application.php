@@ -57,7 +57,7 @@ final class Application
 
             $params = $this->buildParams($request);
             $target = $this->negotiator->negotiate($sourceFormat, $request->format, $request->accept);
-            [$mtime, $size, $ctime] = $this->resolveVersion($source);
+            [$mtime, $size, $ctime, $contentHash] = $this->resolveVersion($source);
 
             $key = CacheKey::build(
                 $source,
@@ -67,12 +67,13 @@ final class Application
                 $this->config->qualityFingerprint(),
                 $size,
                 $ctime,
+                $contentHash,
             );
             $cachePath = $this->cache->pathFor($key, $target->cacheExtension());
 
             $hit = !$this->config->disableCache && $this->cache->has($cachePath);
             if (!$hit) {
-                $hit = !$this->generate($source, $cachePath, $key, $params, $target, $sourceFormat, $mtime, $size, $ctime);
+                $hit = !$this->generate($source, $cachePath, $key, $params, $target, $sourceFormat, $mtime, $size, $ctime, $contentHash);
             }
 
             $response = $this->buildResponse($request, $cachePath, $key, $target, $sourceFormat, $hit);
@@ -126,21 +127,50 @@ final class Application
     }
 
     /**
-     * Версия оригинала: дата изменения, размер в байтах, ctime — один stat.
-     * Содержимое не читается и не хешируется — политика мгновенного hit.
+     * Версия оригинала — режим задаётся ключом cache_invalidation:
+     *   size  — дата + размер (один stat);
+     *   ctime — дата + размер + ctime (один stat, по умолчанию);
+     *   md5   — хеш содержимого (читает файл, выбирается осознанно);
+     *   off   — версия не проверяется.
      *
-     * @return array{0:int,1:int,2:int}
+     * В режимах size/ctime содержимое не читается и не хешируется.
+     *
+     * @return array{0:int,1:int,2:int,3:string}
      */
     private function resolveVersion(string $source): array
     {
-        if ($this->config->staticMode || $this->config->cacheInvalidation !== 'mtime') {
-            return [0, 0, 0];
+        $mode = $this->config->cacheInvalidation;
+        if ($this->config->staticMode || $mode === 'off') {
+            return [0, 0, 0, ''];
+        }
+
+        if ($mode === 'md5') {
+            return [0, 0, 0, $this->contentHash($source)];
         }
 
         // Один stat на запрос: дата, размер и ctime приходят вместе.
         $stat = @stat($source);
+        if ($stat === false) {
+            return [0, 0, 0, ''];
+        }
 
-        return $stat === false ? [0, 0, 0] : [(int) $stat['mtime'], (int) $stat['size'], (int) $stat['ctime']];
+        return [
+            (int) $stat['mtime'],
+            (int) $stat['size'],
+            $mode === 'ctime' ? (int) $stat['ctime'] : 0,
+            '',
+        ];
+    }
+
+    /**
+     * Единственное место, где читается содержимое ради версии, — режим 'md5'.
+     * По умолчанию выключен: цена — чтение всего оригинала на каждом запросе.
+     */
+    private function contentHash(string $source): string
+    {
+        $hash = @md5_file($source);
+
+        return $hash === false ? '' : $hash;
     }
 
     /**
@@ -157,15 +187,16 @@ final class Application
         int $mtime,
         int $size = 0,
         int $ctime = 0,
+        string $contentHash = '',
     ): bool {
         $this->cache->ensureDirectory();
 
-        if ($this->config->cacheAutoClean && $mtime > 0) {
+        if ($this->config->cacheAutoClean && ($mtime > 0 || $contentHash !== '')) {
             $this->cache->cleanOldVersions(
                 CacheKey::filenamePrefix($source),
                 CacheKey::hashMarker($source, $this->config->imagesBaseDir),
                 basename($cachePath),
-                CacheKey::version($mtime, $size, $ctime) . $this->config->qualityFingerprint() . '.',
+                CacheKey::version($mtime, $size, $ctime, $contentHash) . $this->config->qualityFingerprint() . '.',
             );
         }
 

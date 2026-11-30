@@ -38,7 +38,7 @@ final class ConfigTest extends TestCase
         self::assertSame(20000000, $config->maxInputBytes);
         self::assertSame(Mode::Fit, $config->defaultMode);
         self::assertSame(Gravity::Center, $config->defaultGravity);
-        self::assertSame('mtime', $config->cacheInvalidation);
+        self::assertSame('ctime', $config->cacheInvalidation);
         self::assertTrue($config->cacheKeyConfigHash);
     }
 
@@ -240,5 +240,30 @@ final class ConfigTest extends TestCase
     {
         $this->expectException(ConfigException::class);
         Factory::config($this->site, ['log_level' => 5]);
+    }
+
+    /** Режим проверки версии по умолчанию — дата + размер + ctime. */
+    public function testVersionModeDefaultsToCtime(): void
+    {
+        self::assertSame('ctime', Factory::config($this->site)->cacheInvalidation);
+    }
+
+    /** Прежнее значение 'mtime' принимается и означает режим по умолчанию. */
+    public function testLegacyMtimeValueIsAcceptedAsCtime(): void
+    {
+        self::assertSame('ctime', Factory::config($this->site, ['cache_invalidation' => 'mtime'])->cacheInvalidation);
+    }
+
+    public function testSizeAndMd5VersionModesAreAccepted(): void
+    {
+        self::assertSame('size', Factory::config($this->site, ['cache_invalidation' => 'size'])->cacheInvalidation);
+        self::assertSame('md5', Factory::config($this->site, ['cache_invalidation' => 'md5'])->cacheInvalidation);
+        self::assertSame('off', Factory::config($this->site, ['cache_invalidation' => 'off'])->cacheInvalidation);
+    }
+
+    public function testUnknownVersionModeIsRejected(): void
+    {
+        $this->expectException(ConfigException::class);
+        Factory::config($this->site, ['cache_invalidation' => 'sha256']);
     }
 }

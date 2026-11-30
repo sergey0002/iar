@@ -140,6 +140,22 @@ function it_payload(string $root, array $scenario, int $stepIndex, string $site,
             touch($path, $mtime);
         }
         clearstatcache();
+    } elseif ($action === 'rewrite_source_same_size') {
+        // Перезапись того же веса с сохранением даты: поля stat не меняются,
+        // меняется только содержимое. Такой случай ловит лишь режим md5.
+        $name = (string) ($step['get']['name'] ?? 'photo.jpg');
+        $path = $site . '/' . $name;
+        $mtime = (int) @filemtime($path);
+        $bytes = (string) @file_get_contents($path);
+        if ($bytes !== '') {
+            $middle = intdiv(strlen($bytes), 2);
+            $bytes[$middle] = $bytes[$middle] === 'A' ? 'B' : 'A';
+            file_put_contents($path, $bytes);
+        }
+        if ($mtime > 0) {
+            touch($path, $mtime);
+        }
+        clearstatcache();
     } elseif ($action === 'lower_quality') {
         $config['jpeg_quality'] = 60;
         it_write_config($config, $site);

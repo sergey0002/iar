@@ -57,18 +57,46 @@ final class PolicyTest extends TestCase
         return substr($source, (int) $start, (int) $end - (int) $start);
     }
 
-    public function testRuntimeCodeNeverHashesFileContents(): void
+    /**
+     * Хеширование содержимого разрешено ровно в двух местах — там, где
+     * его включает владелец сайта режимом cache_invalidation=md5.
+     * Больше нигде в боевом коде его быть не должно.
+     */
+    public function testContentHashingIsConfinedToOptInMode(): void
     {
+        $allowed = [
+            'src/Application.php' => $this->body('src/Application.php', 'private function contentHash('),
+            'legacy.php' => $this->body('legacy.php', 'function iar_legacy_content_hash('),
+        ];
+
         foreach ($this->runtimeFiles() as $path) {
             $source = (string) file_get_contents($path);
+            foreach ($allowed as $relative => $body) {
+                if (str_ends_with(str_replace('\\', '/', $path), $relative)) {
+                    $source = str_replace($body, '', $source);
+                }
+            }
+
             foreach (['md5_file', 'sha1_file', 'hash_file'] as $function) {
                 self::assertStringNotContainsString(
                     $function . '(',
                     $source,
-                    'Хеширование содержимого запрещено политикой мгновенного ответа: ' . basename($path),
+                    'Хеш содержимого допустим только в режиме md5: ' . basename($path),
                 );
             }
         }
+    }
+
+    /** По умолчанию содержимое не читается: режим md5 надо включить руками. */
+    public function testContentHashModeIsOptIn(): void
+    {
+        self::assertSame('ctime', \App\Config::fromArray(['images_base_dir' => $this->root()])->cacheInvalidation);
+
+        $modern = $this->body('src/Application.php', 'private function resolveVersion(');
+        self::assertMatchesRegularExpression('/md5.*contentHash/s', $modern);
+
+        $legacy = $this->body('legacy.php', 'function iar_legacy_plan(');
+        self::assertMatchesRegularExpression("/'md5'.*iar_legacy_content_hash/s", $legacy);
     }
 
     public function testModernVersionIsReadWithSingleStat(): void

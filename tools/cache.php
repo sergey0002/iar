@@ -137,7 +137,7 @@ if ($command === 'stats') {
     foreach ($entries as $entry) {
         $ext = strtolower((string) pathinfo($entry['name'], PATHINFO_EXTENSION));
         $byExt[$ext] = (isset($byExt[$ext]) ? $byExt[$ext] : 0) + 1;
-        if (preg_match('/__([0-9a-f]{32})_\d+/', $entry['name'], $m) === 1) {
+        if (preg_match('/__([0-9a-f]{32})_[0-9a-f][0-9a-f-]*/', $entry['name'], $m) === 1) {
             $bySource[$m[1]] = (isset($bySource[$m[1]]) ? $bySource[$m[1]] : 0) + 1;
         }
     }
@@ -214,7 +214,7 @@ if ($command === 'clean') {
             $alive[iar_legacy_hash_marker($file->getPathname(), $cfg['base'])] = true;
         }
         foreach ($entries as $entry) {
-            if (preg_match('/__([0-9a-f]{32})_\d+/', $entry['name'], $m) !== 1) {
+            if (preg_match('/__([0-9a-f]{32})_[0-9a-f][0-9a-f-]*/', $entry['name'], $m) !== 1) {
                 continue;
             }
             if (!isset($alive['__' . $m[1] . '_'])) {

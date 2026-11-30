@@ -117,9 +117,13 @@ final class Config
             throw new ConfigException('log_level must be "error", "info" or "debug".');
         }
 
-        $invalidation = self::string($raw, 'cache_invalidation', 'mtime');
-        if (!in_array($invalidation, ['mtime', 'off'], true)) {
-            throw new ConfigException('cache_invalidation must be "mtime" or "off".');
+        $invalidation = self::string($raw, 'cache_invalidation', 'ctime');
+        // 'mtime' — прежнее имя режима по умолчанию, принимается для совместимости.
+        if ($invalidation === 'mtime') {
+            $invalidation = 'ctime';
+        }
+        if (!in_array($invalidation, ['size', 'ctime', 'md5', 'off'], true)) {
+            throw new ConfigException('cache_invalidation must be "size", "ctime", "md5" or "off".');
         }
 
         return new self(

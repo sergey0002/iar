@@ -216,7 +216,7 @@ final class LegacyTest extends TestCase
         self::assertSame(82, $cfg['jpeg_quality']);
         self::assertFalse($cfg['logging']);
         self::assertSame('error', $cfg['log_level']);
-        self::assertSame('mtime', $cfg['cache_invalidation']);
+        self::assertSame('ctime', $cfg['cache_invalidation']);
         self::assertTrue($cfg['auto_format']);
     }
 
@@ -245,7 +245,7 @@ final class LegacyTest extends TestCase
         self::assertSame(82, $cfg['jpeg_quality']);
         self::assertTrue($cfg['png_indexed']);
         self::assertSame('error', $cfg['log_level']);
-        self::assertSame('mtime', $cfg['cache_invalidation']);
+        self::assertSame('ctime', $cfg['cache_invalidation']);
         self::assertSame('fit', $cfg['default_mode']);
         self::assertSame('center', $cfg['default_gravity']);
         self::assertContains('jpg', $cfg['allowed']);
@@ -1898,5 +1898,116 @@ final class LegacyTest extends TestCase
 
         self::assertSame('hit', $this->header($after, 'X-Iar-Cache'));
         self::assertStringContainsString('_0_', basename((string) $after['file']));
+    }
+
+    /** Режимы проверки версии совпадают с основным движком, включая md5. */
+    public function testLegacyVersionModesMatchMainEngine(): void
+    {
+        $hash = md5('bytes');
+        self::assertSame(CacheKey::version(100, 2048, 101, $hash), iar_legacy_version(100, 2048, 101, $hash));
+        self::assertSame(CacheKey::version(100, 2048, 0), iar_legacy_version(100, 2048, 0));
+
+        foreach (['size', 'ctime', 'md5', 'off', 'mtime'] as $mode) {
+            $legacy = $this->cfg(['cache_invalidation' => $mode]);
+            $modern = Factory::config($this->site, ['cache_invalidation' => $mode]);
+            self::assertSame($modern->cacheInvalidation, $legacy['cache_invalidation'], 'режим ' . $mode);
+        }
+    }
+
+    /** Неизвестный режим не роняет движок без зависимостей: откат к режиму по умолчанию. */
+    public function testLegacyUnknownVersionModeFallsBackToCtime(): void
+    {
+        self::assertSame('ctime', $this->cfg(['cache_invalidation' => 'sha256'])['cache_invalidation']);
+    }
+
+    /** В режиме 'size' поле ctime обнуляется, содержимое не читается. */
+    public function testLegacyStatSizeModeZeroesCtime(): void
+    {
+        $file = $this->site . '/photo.jpg';
+        $stat = stat($file);
+
+        self::assertSame(
+            array((int) $stat['mtime'], (int) $stat['size'], 0),
+            iar_legacy_stat($file, 'size')
+        );
+        self::assertSame(
+            array((int) $stat['mtime'], (int) $stat['size'], (int) $stat['ctime']),
+            iar_legacy_stat($file, 'ctime')
+        );
+    }
+
+    public function testLegacyContentHashHelper(): void
+    {
+        $file = $this->site . '/photo.jpg';
+
+        self::assertSame(md5_file($file), iar_legacy_content_hash($file));
+        self::assertSame('', iar_legacy_content_hash($this->site . '/absent.jpg'));
+    }
+
+    /** Режим 'size': в имени варианта дата и вес, без ctime. */
+    public function testLegacySizeModeOmitsCtime(): void
+    {
+        $this->plan(array('name' => 'photo.jpg', 'w' => '160'), $this->cfg(['cache_invalidation' => 'size']));
+        $files = glob($this->site . '/cache/photo__160x0*') ?: [];
+        self::assertCount(1, $files);
+
+        $stat = stat($this->site . '/photo.jpg');
+        self::assertStringContainsString('_' . $stat['mtime'] . '-' . $stat['size'] . '_', basename($files[0]));
+    }
+
+    /** Режим 'md5': версия — хеш содержимого, имя совпадает с основным движком. */
+    public function testLegacyMd5ModeKeyMatchesMainEngine(): void
+    {
+        $cfg = $this->cfg(['cache_invalidation' => 'md5']);
+        $response = $this->plan(array('name' => 'photo.jpg', 'w' => '180'), $cfg);
+        $files = glob($this->site . '/cache/photo__180x0*') ?: [];
+        self::assertCount(1, $files);
+
+        $hash = md5_file($this->site . '/photo.jpg');
+        self::assertStringContainsString('_' . $hash . '_', basename($files[0]));
+        self::assertSame(200, $response['status']);
+    }
+
+    /** Режим 'md5' ловит перезапись того же веса с сохранённой датой. */
+    public function testLegacyMd5ModeRebuildsOnSameSizeRewrite(): void
+    {
+        $file = $this->site . '/photo.jpg';
+        $cfg = $this->cfg(['cache_invalidation' => 'md5']);
+        $before = $this->plan(array('name' => 'photo.jpg', 'w' => '240'), $cfg);
+        $mtime = (int) filemtime($file);
+        $size = (int) filesize($file);
+
+        $bytes = (string) file_get_contents($file);
+        $middle = intdiv(strlen($bytes), 2);
+        $bytes[$middle] = $bytes[$middle] === 'A' ? 'B' : 'A';
+        file_put_contents($file, $bytes);
+        touch($file, $mtime);
+        clearstatcache();
+        self::assertSame($size, (int) filesize($file));
+
+        $after = $this->plan(array('name' => 'photo.jpg', 'w' => '240'), $cfg);
+
+        self::assertSame('miss', $this->header($after, 'X-Iar-Cache'));
+        self::assertNotSame($this->header($before, 'ETag'), $this->header($after, 'ETag'));
+        self::assertCount(1, glob($this->site . '/cache/photo__240x0*') ?: []);
+    }
+
+    /** Режим 'size' той же перезаписи не замечает — осознанная цена дешёвого режима. */
+    public function testLegacySizeModeDoesNotSeeSameSizeRewrite(): void
+    {
+        $file = $this->site . '/photo.jpg';
+        $cfg = $this->cfg(['cache_invalidation' => 'size']);
+        $this->plan(array('name' => 'photo.jpg', 'w' => '280'), $cfg);
+        $mtime = (int) filemtime($file);
+
+        $bytes = (string) file_get_contents($file);
+        $middle = intdiv(strlen($bytes), 2);
+        $bytes[$middle] = $bytes[$middle] === 'A' ? 'B' : 'A';
+        file_put_contents($file, $bytes);
+        touch($file, $mtime);
+        clearstatcache();
+
+        $again = $this->plan(array('name' => 'photo.jpg', 'w' => '280'), $cfg);
+        self::assertSame('hit', $this->header($again, 'X-Iar-Cache'));
     }
 }

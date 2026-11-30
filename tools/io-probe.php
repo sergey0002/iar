@@ -29,6 +29,9 @@ declare(strict_types=1);
  * если на запрос из кеша было чтение или хеширование оригинала. Пример:
  *
  *   php tools/io-probe.php guard /tmp/iar-probe/photo.jpg
+ *
+ * В режиме cache_invalidation=md5 чтение оригинала разрешено владельцем сайта
+ * осознанно — для замера этого режима добавьте флаг --allow-read.
  */
 
 $root = dirname(__DIR__);
@@ -214,8 +217,11 @@ if ($command === 'report') {
 }
 
 if ($command === 'guard') {
-    $original = (string) ($argv[2] ?? '');
-    $dir = rtrim((string) ($argv[3] ?? $probeDir . '/hits'), '/');
+    $arguments = array_slice($argv, 2);
+    $allowRead = in_array('--allow-read', $arguments, true);
+    $arguments = array_values(array_filter($arguments, static fn (string $a): bool => $a !== '--allow-read'));
+    $original = (string) ($arguments[0] ?? '');
+    $dir = rtrim((string) ($arguments[1] ?? $probeDir . '/hits'), '/');
 
     if ($original === '') {
         echo "Usage: php tools/io-probe.php guard <path-to-original> [hits-dir]\n";
@@ -247,7 +253,7 @@ if ($command === 'guard') {
         $trace = isset($data['trace']) && is_array($data['trace']) ? $data['trace'] : null;
 
         foreach ($hashes as $fn) {
-            if ((int) ($counts[$fn] ?? 0) > 0) {
+            if (!$allowRead && (int) ($counts[$fn] ?? 0) > 0) {
                 $violations[] = $fn . ' вызван ' . (int) $counts[$fn] . ' раз — хеширование содержимого запрещено';
             }
         }
@@ -271,7 +277,7 @@ if ($command === 'guard') {
             if ($fn === 'stat' || $fn === 'filemtime') {
                 $versionChecks++;
             }
-            if (in_array($fn, $reads, true)) {
+            if (!$allowRead && in_array($fn, $reads, true)) {
                 $violations[] = $fn . '(оригинал) — чтение содержимого на пути запроса';
             }
             if (in_array($fn, $writes, true)) {
@@ -280,7 +286,7 @@ if ($command === 'guard') {
         }
     }
 
-    echo 'Оригинал: ' . $original . "\n";
+    echo 'Оригинал: ' . $original . ($allowRead ? ' (режим md5: чтение разрешено владельцем)' : '') . "\n";
     echo 'Запросов в замере: ' . $requests . ', из них с трассировкой: ' . $traced . "\n";
 
     if ($requests === 0 || $traced === 0) {
@@ -305,7 +311,9 @@ if ($command === 'guard') {
         exit(1);
     }
 
-    echo "Политика выполнена: версия берётся только из stat, содержимое не читается.\n";
+    echo $allowRead
+        ? "Режим md5 подтверждён: чтение оригинала разрешено настройкой, записи в оригинал нет.\n"
+        : "Политика выполнена: версия берётся только из stat, содержимое не читается.\n";
     exit(0);
 }
 

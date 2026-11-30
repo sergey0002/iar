@@ -237,6 +237,55 @@ echo "   (в этом режиме файл считается неизменя�
 
 proof_verdict($staticHit['cache'] === 'hit', 'в static_mode версия не проверяется — это выбор пользователя');
 
+// --- 6. Режимы проверки: что ловит каждый ----------------------------------
+echo "6) Режимы проверки версии (cache_invalidation)
+";
+echo "   Перезапись файла ТОГО ЖЕ веса с сохранённой даты — самый скрытный случай.
+";
+echo proof_pad('   режим', 30) . proof_pad('кеш после перезаписи', 24) . "вывод\n";
+
+foreach (array('size', 'ctime', 'md5') as $mode) {
+    $cfgMode = $writeConfig(array('cache_invalidation' => $mode));
+    proof_paint($file, 120, 80, 40, 80, 120);
+    $modeStamp = (int) filemtime($file);
+    $modeQuery = array('name' => 'photo.jpg', 'w' => '45');
+    $ask($modeQuery, $cfgMode);
+
+    $ctimeBefore = (int) filectime($file);
+    $bytes = (string) file_get_contents($file);
+    $middle = (int) (strlen($bytes) / 2);
+    $bytes[$middle] = $bytes[$middle] === 'A' ? 'B' : 'A';
+    file_put_contents($file, $bytes);
+    touch($file, $modeStamp);
+    clearstatcache();
+    $ctimeChanged = (int) filectime($file) !== $ctimeBefore;
+
+    $response = proof_snap($ask($modeQuery, $cfgMode));
+    $fresh = $response['cache'] === 'miss';
+
+    if ($mode === 'ctime' && !$ctimeChanged) {
+        $ok = true;
+        $note = 'среда прогона не отличает ctime от даты — на сервере будет miss';
+    } elseif ($mode === 'size') {
+        $ok = !$fresh;
+        $note = $fresh ? 'замечен (неожиданно)' : 'не замечен — цена дешёвого режима';
+    } elseif ($mode === 'md5') {
+        $ok = $fresh;
+        $note = $fresh ? 'содержимое проверено, кеш пересобран' : 'ОШИБКА: отдан старый вариант';
+    } else {
+        $ok = $fresh;
+        $note = $fresh ? 'отметка файловой системы изменилась, кеш пересобран' : 'ОШИБКА: отдан старый вариант';
+    }
+
+    if (!$ok) {
+        $GLOBALS['proof_failed'] = true;
+    }
+
+    echo proof_pad('   ' . $mode, 30) . proof_pad($response['cache'], 24) . $note . "\n";
+}
+
+echo "\n";
+
 proof_rrmdir($site);
 echo $GLOBALS['proof_failed'] ? "ЕСТЬ РАСХОЖДЕНИЯ\n" : "Все ожидания выполнены. Временная папка удалена.\n";
 exit($GLOBALS['proof_failed'] ? 1 : 0);

@@ -32,13 +32,19 @@ jobs:
         run: composer update --prefer-dist --no-interaction --no-progress
 
       - name: Lint
-        run: find src tests tools -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: find src tests tools health -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Unit tests (PHPUnit)
         run: vendor/bin/phpunit --testsuite unit
 
       - name: Integration tests (real HTTP through the built-in server)
         run: php tools/integration.php run
+
+      - name: Diagnostics panel checks
+        run: php tests/health.php
+
+      - name: Lossless compression proof
+        run: php tools/compression-proof.php
 
   # Гарантия «работает на PHP 7+»: движок без зависимостей на всех версиях.
   legacy:
@@ -66,6 +72,9 @@ jobs:
           php -l tools/cache.php
           php -l tests/legacy-compat.php
           php -l tests/legacy-version.php
+          php -l tests/health.php
+          php -l tools/compression-proof.php
+          for f in health/*.php; do php -l "$f"; done
 
       - name: Cross-version policy checks (no composer, no PHPUnit)
         run: php tests/legacy-compat.php
@@ -75,6 +84,12 @@ jobs:
 
       - name: Version freshness demo (human-readable proof)
         run: php tools/version-proof.php
+
+      - name: Diagnostics panel checks (password, section order, cache tree)
+        run: php tests/health.php
+
+      - name: Lossless compression proof (pixels must not change)
+        run: php tools/compression-proof.php
 
       - name: Cache CLI works on this PHP version
         run: |

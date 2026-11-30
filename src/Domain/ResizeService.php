@@ -76,7 +76,7 @@ final class ResizeService implements ResizerInterface
             $this->applyEdgeCrop($image, $params->crop);
             $this->applyResizePolicy($image, $params);
 
-            return $this->encode($image, $target);
+            return $this->optimize($this->encode($image, $target), $target);
         } catch (IarException $e) {
             // Доменные ошибки (например, запрет SVG-выхода) сохраняют свой HTTP-статус.
             throw $e;
@@ -194,6 +194,23 @@ final class ResizeService implements ResizerInterface
                 $image->scaleDown($wArg, $hArg);
                 break;
         }
+    }
+
+    /**
+     * Сжатие без потерь на уже закодированных байтах: метаданные долой,
+     * PNG-поток перепакован. Пиксели не меняются, внешних утилит нет.
+     */
+    private function optimize(string $bytes, Format $target): string
+    {
+        if ($target === Format::Jpg || $target === Format::Jpeg) {
+            return $this->config->stripMetadata ? ImageOptimizer::stripJpegMetadata($bytes) : $bytes;
+        }
+
+        if ($target === Format::Png) {
+            return ImageOptimizer::optimizePng($bytes, $this->config->stripMetadata, $this->config->pngOptimize);
+        }
+
+        return $bytes;
     }
 
     private function encode(ImageInterface $image, Format $target): string

@@ -39,6 +39,9 @@ Options -Indexes
     </IfModule>
 </FilesMatch>
 
+# Правило по имени файла действует и в подкаталогах, поэтому точка входа
+# панели диагностики (health/index.php) тоже доступна. Остальные файлы
+# health/ остаются закрытыми: они только подключаются из неё.
 <Files "index.php">
     <IfModule mod_authz_core.c>
         Require all granted

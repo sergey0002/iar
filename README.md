@@ -284,6 +284,10 @@ return [
     // === WebP Optimization ===
     'webp_strip_metadata' => true,    // Strip EXIF/XMP metadata from WebP (saves 1–5 KB)
 
+    // === Lossless compression (no external tools, no rare extensions) ===
+    'strip_metadata' => true,         // drop EXIF/XMP/COM from JPEG, text chunks from PNG
+    'png_optimize'   => true,         // repack the PNG stream at zlib level 9 (needs zlib)
+
     // === Default Modes ===
     'default_mode'    => 'fit',       // fit | cover | resize
     'default_gravity' => 'center',    // center | top | bottom | left | right | ...
@@ -301,6 +305,7 @@ return [
     // === Security & Paths ===
     'images_base_dir'    => __DIR__ . '/../',   // validated on load; a bad path is a hard error
     'allowed_extensions' => ['jpg', 'jpeg', 'gif', 'png', 'webp', 'avif', 'svg'],
+    'health_password'    => '',               // diagnostics panel /health/; empty = disabled
     'cache_dir'          => __DIR__ . '/cache',
     'aliases_file'       => __DIR__ . '/aliases.json', // routing: aliases, presets, macros
 
@@ -322,9 +327,11 @@ return [
 | `png_indexed_threshold` | px | Width limit for smart indexed mode; images wider than this stay true-color. `0` = always indexed. |
 | `jpeg_progressive` | bool | Progressive JPEG encoding — image loads smoothly top-to-bottom in browsers. |
 | `webp_strip_metadata` | bool | Strip EXIF/XMP metadata from WebP output. Saves 1–5 KB per file. |
+| `strip_metadata` | bool | **Lossless.** Drop EXIF/XMP/comments from JPEG and text chunks from PNG. The ICC profile and JFIF are kept; pixels are never re-encoded. See [docs/compression.md](docs/compression.md). |
+| `png_optimize` | bool | **Lossless.** Repack the PNG stream at zlib level 9 (`FILTERED` strategy). −25…−30 % on graphics, ≈0 on photos; the result is used only when smaller. Requires zlib. |
 | `default_mode` | `fit` / `cover` / `resize` | Default resize mode when `m` is not provided in the URL. |
 | `default_gravity` | `center` / ... | Default crop anchor for `cover` mode when `g` is not provided. |
-| `lossless` | bool | `true` = maximum quality for all formats (JPEG/WebP/AVIF quality=100, PNG no compression). |
+| `lossless` | bool | `true` = PNG without a palette, WebP via `IMG_WEBP_LOSSLESS` (PHP 8.1+), JPEG/AVIF quality=100. WebP quality 100 is **not** lossless. Photos grow several times larger. |
 | `auto_format` | bool | Automatically serve WebP / AVIF if the browser supports it via `Accept`. |
 | `cache_invalidation` | `size` / `ctime` / `md5` / `off` | How a change of the original is detected. `size` — date + byte size (one `stat`). **`ctime` (default)** — date + size + ctime (one `stat`, also catches same-size rewrites). `md5` — content hash: reads the whole file on every request (≈18× slower at 1 MB, ≈90× at 4 MB) but is exact. `off` — eternal cache. The old `mtime` value means `ctime`. See [docs/version-control.md](docs/version-control.md). |
 | `cache_auto_clean` | bool | Delete old cache versions when the source file is updated. |
@@ -333,6 +340,7 @@ return [
 | `disable_cache` | bool | `true` = disable all caching (always regenerate). Sends `no-cache` headers. **For development only.** |
 | `images_base_dir` | path | Root directory for originals. Requests outside this directory return 403. |
 | `allowed_extensions` | array | Whitelist of allowed extensions. Everything else returns 403. |
+| `health_password` | string | Password for the `/health/` diagnostics panel. **Empty string = panel disabled** (default). No login field. See [docs/health-panel.md](docs/health-panel.md). |
 | `cache_dir` | path | Folder for storing cached thumbnails. Created automatically. |
 | `max_input_megapixels` | int, MP | Limit of the **source** image, checked before decoding. Exceeding it → `413`. |
 | `max_input_bytes` | int, bytes | Limit of the source file size. Exceeding it → `413`. |
@@ -349,6 +357,38 @@ return [
 | **Normal** | defaults | version check (`size`/`ctime`/`md5`) + 302 redirect | Changing assets |
 | **Static** | `static_mode: true` | No version check + 301 redirect | Immutable assets |
 | **Dev** | `disable_cache: true` | Always regenerate, no redirect | Development |
+
+---
+
+## 🗜 Lossless compression
+
+Three steps reduce weight **without changing a single pixel**, and need neither external tools
+nor rare extensions — only GD and zlib:
+
+| Step | Config key | What it does |
+| :--- | :--- | :--- |
+| JPEG metadata | `strip_metadata` | drops EXIF/XMP/comments; keeps the ICC profile and JFIF, never re-encodes the stream |
+| PNG metadata | `strip_metadata` | drops `tEXt/zTXt/iTXt/eXIf/tIME`; keeps colour chunks |
+| PNG repack | `png_optimize` | zlib level 9, `FILTERED` strategy; the result is used only when smaller |
+
+Measurements (`php tools/compression-proof.php`, PHP 8.3, GD 2.1.0):
+
+| Item | Before | After | Saving | Pixels |
+| :--- | ---: | ---: | ---: | :--- |
+| PNG graphics 400×300 | 1,614 B | 1,201 B | **−25.6 %** | identical |
+| JPEG with EXIF/XMP/comment | 31,244 B | 5,865 B | **−81.2 %** | identical |
+| PNG with text chunks | 15,102 B | 782 B | **−94.8 %** | identical |
+| PNG "photo" 300×200 | 131,476 B | 131,284 B | −0.1 % | identical |
+
+Honest limits: on noisy photos the repack gains almost nothing, so it is not "always useful"
+but "never harmful". PNG palette conversion and JPEG/WebP/AVIF quality **are lossy**; they are
+kept separate and labelled as such in the diagnostics panel.
+
+One notable trap: **WebP quality 100 is not lossless.** True lossless arrived in PHP 8.1 as
+`IMG_WEBP_LOSSLESS`; the dependency-free engine used to pass plain `100` and lost pixels — fixed,
+so both engines now behave identically.
+
+Details and all measurements: [docs/compression.md](docs/compression.md).
 
 ---
 
@@ -439,6 +479,8 @@ php tools/coverage-portable.php report 100
 php tests/legacy-compat.php
 php tests/legacy-version.php
 php tools/version-proof.php   # human-readable before/after table
+php tests/health.php          # /health/ panel: password, section order, cache tree
+php tools/compression-proof.php  # lossless compression: before/after + pixel verdict
 php tools/version-cost.php    # cost of the freshness check in microseconds
 php tools/io-probe.php guard /tmp/iar-probe/photo.jpg  # asserts the original is never read
 
@@ -471,10 +513,11 @@ wipe → regeneration**, DoS limits, SVG CSP, cache write failures, worker races
 fatal errors, and `aliases.json` routing (precedence, cross-engine parity,
 broken JSON).
 
-Current results: **710 unit tests** (707 passed, 3 skipped — GD without AVIF and two
+Current results: **743 unit tests** (740 passed, 3 skipped — GD without AVIF and two
 `ctime` tests that cannot be reproduced on the WebAssembly filesystem),
-**70 of 70** HTTP scenarios, line coverage **1485/1485 = 100 %**, PHP **7.0 → 8.4**
-with no failures (83–85 policy checks plus 40 version-freshness checks on every version). Reports: [`docs/policies-audit.md`](docs/policies-audit.md)
+**70 of 70** HTTP scenarios, line coverage **1665/1665 = 100 %**, PHP **7.0 → 8.4**
+with no failures (83–85 policy checks, 40 version-freshness checks and 71 diagnostics-panel
+checks on every version). Reports: [`docs/policies-audit.md`](docs/policies-audit.md)
 and [`docs/implementation-report.md`](docs/implementation-report.md).
 
 ---
@@ -503,6 +546,23 @@ location = /iar/index.php {
     fastcgi_pass unix:/run/php/php-fpm.sock;
     include fastcgi_params;
     fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+}
+
+# Diagnostics panel: /iar/health/ (password from config.php)
+location = /iar/health/ {
+    index index.php;
+    try_files /iar/health/index.php =404;
+}
+
+location = /iar/health/index.php {
+    fastcgi_pass unix:/run/php/php-fpm.sock;
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+}
+
+# The other panel files are includes only — closed from the outside
+location ~ ^/iar/health/(?!index\.php$).*\.php$ {
+    deny all;
 }
 
 location ~ ^/iar/(config\.php|aliases\.json|composer\.|src/|tests/|tools/|log/|vendor/|\.) {
@@ -546,6 +606,37 @@ No warm-up is needed: the next request to a URL rebuilds the variant.
 | Photo rotated incorrectly | `ext-exif` missing | install `php-exif` |
 | SVG not rasterized | `ext-imagick` missing | install `php-imagick` or serve SVG as is |
 | No AVIF output | GD built without AVIF | update GD; WebP is selected automatically |
+
+---
+
+### Diagnostics panel `/health/`
+
+A separate page answering, in this order: **what this PHP can do → what is configured now →
+how much space the cache takes and where exactly.**
+
+```
+https://example.com/iar/health/
+```
+
+Access is **a single password, no login**. Set it in `config.php`:
+
+```php
+'health_password' => 'a-long-random-string',   // empty = panel disabled
+```
+
+Sections appear in a fixed order:
+
+1. **PHP libraries and modes** — GD, zlib, formats (read/write), real lossless WebP,
+   progressive JPEG, palette support. Followed by a recommendation table with a
+   **ready-to-paste `config.php` line**: what to set on this particular server and what it buys.
+2. **Configuration parameters** — effective values (including `config.local.php`), how each
+   works and at what cost; unknown keys are listed separately as likely typos.
+3. **Cache volume as a tree over original paths** — every folder weighs the sum of its files,
+   heaviest nodes first, with a share of the total. Cache whose original is gone gets its own node.
+
+The panel only reads: it never changes the config, deletes the cache or generates images.
+Responses are `no-store` + `noindex`, with a strict CSP, no scripts and no external requests.
+Details: [docs/health-panel.md](docs/health-panel.md).
 
 ---
 
@@ -610,6 +701,8 @@ reported in the `X-Iar-Engine` header.
 - [Per-file version control](docs/version-control.md) (in Russian)
 - [Product policy audit](docs/policies-audit.md)
 - [Path routing: aliases, presets, macros](docs/path-routing.md) (in Russian)
+- [Lossless compression without external dependencies](docs/compression.md) (in Russian)
+- [Diagnostics panel /health/](docs/health-panel.md) (in Russian)
 
 ---
 

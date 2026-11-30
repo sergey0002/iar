@@ -146,6 +146,45 @@ final class ConfigTest extends TestCase
         self::assertStringContainsString('_', $a);
     }
 
+    public function testLosslessCompressionFlagsDefaultToOn(): void
+    {
+        $config = Factory::config($this->site);
+
+        self::assertTrue($config->stripMetadata);
+        self::assertTrue($config->pngOptimize);
+    }
+
+    public function testLosslessCompressionFlagsCanBeDisabled(): void
+    {
+        $config = Factory::config($this->site, ['strip_metadata' => false, 'png_optimize' => false]);
+
+        self::assertFalse($config->stripMetadata);
+        self::assertFalse($config->pngOptimize);
+    }
+
+    public function testHealthPasswordDefaultsToEmpty(): void
+    {
+        self::assertSame('', Factory::config($this->site)->healthPassword);
+        self::assertSame('secret', Factory::config($this->site, ['health_password' => 'secret'])->healthPassword);
+    }
+
+    /** Пароль панели не влияет на картинки и не должен менять имена кеша. */
+    public function testHealthPasswordDoesNotAffectFingerprint(): void
+    {
+        self::assertSame(
+            Factory::config($this->site)->qualityFingerprint(),
+            Factory::config($this->site, ['health_password' => 'another-one'])->qualityFingerprint(),
+        );
+    }
+
+    public function testCompressionFlagsChangeFingerprint(): void
+    {
+        $base = Factory::config($this->site)->qualityFingerprint();
+
+        self::assertNotSame($base, Factory::config($this->site, ['strip_metadata' => false])->qualityFingerprint());
+        self::assertNotSame($base, Factory::config($this->site, ['png_optimize' => false])->qualityFingerprint());
+    }
+
     public function testQualityFingerprintDisabled(): void
     {
         $config = Factory::config($this->site, ['cache_key_config_hash' => false]);

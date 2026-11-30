@@ -153,7 +153,8 @@ final class LegacyTest extends TestCase
 
     public function testQualityFingerprintMatchesMainEngine(): void
     {
-        foreach ([[], ['jpeg_quality' => 50], ['lossless' => true], ['png_indexed' => false], ['cache_key_config_hash' => false]] as $overrides) {
+        foreach ([[], ['jpeg_quality' => 50], ['lossless' => true], ['png_indexed' => false],
+            ['strip_metadata' => false], ['png_optimize' => false], ['cache_key_config_hash' => false]] as $overrides) {
             self::assertSame(
                 Factory::config($this->site, $overrides)->qualityFingerprint(),
                 iar_legacy_fingerprint($this->cfg($overrides)),
@@ -743,7 +744,7 @@ final class LegacyTest extends TestCase
 
         self::assertNotSame($this->bytes($low), $this->bytes($high));
         self::assertGreaterThan(strlen($this->bytes($low)), strlen($this->bytes($high)));
-        self::assertSame('_' . substr(md5(implode('|', [82, 85, 75, 0, 1, 200, 1, 1])), 0, 8), iar_legacy_fingerprint($cfg));
+        self::assertSame('_' . substr(md5(implode('|', [82, 85, 75, 0, 1, 200, 1, 1, 1, 1])), 0, 8), iar_legacy_fingerprint($cfg));
     }
 
     public function testJpegWithoutProgressive(): void
@@ -2009,5 +2010,186 @@ final class LegacyTest extends TestCase
 
         $again = $this->plan(array('name' => 'photo.jpg', 'w' => '280'), $cfg);
         self::assertSame('hit', $this->header($again, 'X-Iar-Cache'));
+    }
+
+    // === Сжатие без потерь: паритет двух движков ========================
+
+    private function graphics(int $w = 240, int $h = 160): string
+    {
+        $im = imagecreatetruecolor($w, $h);
+        imagefill($im, 0, 0, imagecolorallocate($im, 245, 245, 250));
+        imagefilledrectangle($im, 10, 10, 150, 90, imagecolorallocate($im, 30, 90, 200));
+        ob_start();
+        imagepng($im, null, -1);
+        $png = (string) ob_get_clean();
+        imagedestroy($im);
+
+        return $png;
+    }
+
+    /** @return list<int> */
+    private function pixels(string $bytes): array
+    {
+        $im = imagecreatefromstring($bytes);
+        $out = [];
+        for ($x = 0; $x < imagesx($im); $x++) {
+            for ($y = 0; $y < imagesy($im); $y++) {
+                $out[] = imagecolorat($im, $x, $y);
+            }
+        }
+        imagedestroy($im);
+
+        return $out;
+    }
+
+    public function testLosslessFlagsDefaultToOn(): void
+    {
+        $cfg = $this->cfg();
+
+        self::assertTrue($cfg['strip_metadata']);
+        self::assertTrue($cfg['png_optimize']);
+        self::assertSame('', $cfg['health_password']);
+        self::assertSame('secret', $this->cfg(['health_password' => 'secret'])['health_password']);
+    }
+
+    public function testPngOptimizerMatchesMainEngineByteForByte(): void
+    {
+        $png = $this->graphics();
+        $withMeta = substr($png, 0, 33)
+            . pack('N', 12) . 'tEXt' . 'Author\0someone' . pack('N', crc32('tEXtAuthor\0someone'))
+            . substr($png, 33);
+
+        foreach ([[true, true], [true, false], [false, true], [false, false]] as [$strip, $recompress]) {
+            self::assertSame(
+                \App\Domain\ImageOptimizer::optimizePng($withMeta, $strip, $recompress),
+                iar_legacy_optimize_png($withMeta, $strip, $recompress),
+                json_encode([$strip, $recompress]),
+            );
+        }
+    }
+
+    public function testJpegStripperMatchesMainEngineByteForByte(): void
+    {
+        $im = imagecreatefromstring($this->graphics());
+        ob_start();
+        imagejpeg($im, null, 82);
+        $jpeg = (string) ob_get_clean();
+        imagedestroy($im);
+
+        $exif = "Exif\0\0" . str_repeat('T', 5000);
+        $icc = "ICC_PROFILE\0\x01\x01" . str_repeat('P', 400);
+        $withMeta = substr($jpeg, 0, 2)
+            . "\xFF\xD0"                                    // маркер без поля длины
+            . "\xFF\xE1" . pack('n', strlen($exif) + 2) . $exif
+            . "\xFF\xE2" . pack('n', strlen($icc) + 2) . $icc
+            . "\xFF\xFE" . pack('n', 12) . 'a comment!'
+            . substr($jpeg, 2);
+
+        $legacy = iar_legacy_strip_jpeg($withMeta);
+
+        self::assertSame(\App\Domain\ImageOptimizer::stripJpegMetadata($withMeta), $legacy);
+        self::assertStringContainsString('ICC_PROFILE', $legacy);
+        self::assertStringNotContainsString('a comment!', $legacy);
+        self::assertStringContainsString("\xFF\xD0", $legacy, 'Маркеры без длины сохраняются как есть.');
+        self::assertSame($this->pixels($withMeta), $this->pixels($legacy));
+    }
+
+    public function testOptimizerDispatchByFormat(): void
+    {
+        $cfg = $this->cfg();
+        $png = $this->graphics(60, 40);
+
+        self::assertSame(iar_legacy_optimize_png($png, true, true), iar_legacy_optimize($png, 'png', $cfg));
+        self::assertSame('GIF89a-not-touched', iar_legacy_optimize('GIF89a-not-touched', 'gif', $cfg));
+        self::assertSame('RIFF-webp', iar_legacy_optimize('RIFF-webp', 'webp', $cfg));
+
+        $off = $this->cfg(['strip_metadata' => false, 'png_optimize' => false]);
+        self::assertSame($png, iar_legacy_optimize($png, 'png', $off));
+    }
+
+    public function testPackerFallbackMatchesMainEngine(): void
+    {
+        $png = $this->graphics(80, 60);
+        $pos = 8;
+        $idat = '';
+        while ($pos + 8 <= strlen($png)) {
+            $size = unpack('N', substr($png, $pos, 4))[1];
+            if (substr($png, $pos + 4, 4) === 'IDAT') {
+                $idat .= substr($png, $pos + 8, $size);
+            }
+            $pos += 12 + $size;
+        }
+
+        foreach ([true, false] as $incremental) {
+            self::assertSame(
+                \App\Domain\ImageOptimizer::packIdat($idat, $incremental),
+                iar_legacy_pack_idat($idat, $incremental),
+            );
+        }
+        self::assertSame('broken', iar_legacy_pack_idat('broken'));
+        self::assertSame('', iar_legacy_pack_idat(''));
+    }
+
+    public function testBrokenInputIsReturnedUnchanged(): void
+    {
+        // Последний случай — файл без начала сканов: разобран не полностью.
+        $jfif = "\xFF\xD8\xFF\xE0" . pack('n', 16) . "JFIF\0\x01\x01\x00\x00\x01\x00\x01\x00\x00";
+        foreach (['x', 'not an image', "\xFF\xD8ABCD", "\xFF\xD8\xFF\xE1\x00\x00", "\xFF\xD8\xFF\xE1\xFF\xFFshort", $jfif] as $bytes) {
+            self::assertSame($bytes, iar_legacy_strip_jpeg($bytes));
+        }
+        foreach (['x', 'GIF89a', substr($this->graphics(), 0, 13)] as $bytes) {
+            self::assertSame($bytes, iar_legacy_optimize_png($bytes));
+        }
+    }
+
+    public function testAnimatedPngIsNotTouched(): void
+    {
+        $png = $this->graphics(20, 20);
+        $body = pack('NN', 2, 0);
+        $apng = substr($png, 0, 33) . pack('N', 8) . 'acTL' . $body . pack('N', crc32('acTL' . $body)) . substr($png, 33);
+
+        self::assertSame($apng, iar_legacy_optimize_png($apng));
+    }
+
+    public function testPngIsEncodedWithLevelNine(): void
+    {
+        $im = imagecreatefromstring($this->graphics(300, 200));
+        // Энкодер выставляет эти флаги сам; эталон должен быть в том же состоянии.
+        imagealphablending($im, false);
+        imagesavealpha($im, true);
+        ob_start();
+        imagepng($im, null, 9);
+        $level9 = (string) ob_get_clean();
+        ob_start();
+        imagepng($im, null, 6);
+        $level6 = (string) ob_get_clean();
+
+        $plain = iar_legacy_encode($im, 'png', $this->cfg(['png_indexed' => false, 'png_optimize' => false]));
+        $packed = iar_legacy_encode($im, 'png', $this->cfg(['png_indexed' => false, 'png_optimize' => true]));
+        imagedestroy($im);
+
+        self::assertSame($level9, $plain, 'Уровень сжатия PNG обязан быть 9, а не 6.');
+        self::assertLessThan(strlen($level6), strlen($level9));
+        self::assertLessThanOrEqual(strlen($plain), strlen($packed));
+        self::assertSame($this->pixels($plain), $this->pixels($packed));
+    }
+
+    public function testWebpLosslessUsesRealLosslessConstant(): void
+    {
+        if (!function_exists('imagewebp') || !defined('IMG_WEBP_LOSSLESS')) {
+            self::markTestSkipped('Настоящий lossless WebP требует PHP 8.1+ и GD с WebP');
+        }
+
+        $cfg = $this->cfg(['lossless' => true]);
+        $response = $this->plan(['name' => 'wide.png', 'w' => '120', 'fm' => 'webp'], $cfg);
+        $bytes = $this->bytes($response);
+
+        $source = imagecreatefromstring($this->bytes($this->plan(['name' => 'wide.png', 'w' => '120', 'fm' => 'png'], $this->cfg(['lossless' => true]))));
+        ob_start();
+        imagewebp($source, null, IMG_WEBP_LOSSLESS);
+        $expected = (string) ob_get_clean();
+        imagedestroy($source);
+
+        self::assertSame($expected, $bytes, 'Качество 100 не является lossless: нужен IMG_WEBP_LOSSLESS.');
     }
 }

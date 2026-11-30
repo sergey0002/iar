@@ -32,6 +32,8 @@ final class Config
         public readonly int $pngIndexedThreshold,
         public readonly bool $jpegProgressive,
         public readonly bool $webpStripMetadata,
+        public readonly bool $stripMetadata,
+        public readonly bool $pngOptimize,
         public readonly Mode $defaultMode,
         public readonly Gravity $defaultGravity,
         public readonly bool $lossless,
@@ -51,6 +53,7 @@ final class Config
         public readonly int $maxInputBytes,
         public readonly bool $cacheKeyConfigHash,
         public readonly string $aliasesFile,
+        public readonly string $healthPassword,
     ) {
     }
 
@@ -138,6 +141,8 @@ final class Config
             webpStripMetadata: self::bool($raw, 'webp_strip_metadata', true),
             defaultMode: $mode,
             defaultGravity: $gravity,
+            stripMetadata: self::bool($raw, 'strip_metadata', true),
+            pngOptimize: self::bool($raw, 'png_optimize', true),
             lossless: self::bool($raw, 'lossless', false),
             autoFormat: self::bool($raw, 'auto_format', true),
             cacheInvalidation: $invalidation,
@@ -155,6 +160,7 @@ final class Config
             maxInputBytes: self::positiveInt($raw, 'max_input_bytes', 20000000),
             cacheKeyConfigHash: self::bool($raw, 'cache_key_config_hash', true),
             aliasesFile: self::string($raw, 'aliases_file', __DIR__ . '/../aliases.json'),
+            healthPassword: self::string($raw, 'health_password', ''),
         );
     }
 
@@ -184,6 +190,7 @@ final class Config
             $this->jpegQuality, $this->webpQuality, $this->avifQuality,
             (int) $this->lossless, (int) $this->pngIndexed, $this->pngIndexedThreshold,
             (int) $this->jpegProgressive, (int) $this->webpStripMetadata,
+            (int) $this->stripMetadata, (int) $this->pngOptimize,
         ])), 0, 8);
     }
 

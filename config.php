@@ -40,12 +40,18 @@ return [
     // === Оптимизация WebP ===
     'webp_strip_metadata' => true,
 
+    // === Сжатие без потерь (без внешних утилит и редких расширений) ===
+    // Пиксели не перекодируются: см. docs/compression.md и
+    // php tools/compression-proof.php (таблица «до / после» с проверкой пикселей).
+    'strip_metadata' => true,       // EXIF/XMP/комментарии из JPEG, текстовые чанки из PNG; ICC и JFIF сохраняются
+    'png_optimize' => true,         // перепаковка PNG-потока zlib уровня 9; берётся только если стало меньше
+
     // === Режимы по умолчанию ===
     'default_mode' => 'fit',        // fit | cover | resize
     'default_gravity' => 'center',  // center | top | bottom | left | right | top-left | ...
 
     // === Форматы и кеширование ===
-    'lossless' => false,
+    'lossless' => false,            // true = PNG/WebP без потерь (WebP — только PHP 8.1+); вес фото растёт в разы
     'auto_format' => true,          // авто-WebP/AVIF по Accept (GIF не конвертируется — анимация)
     // Чем проверяем, что оригинал изменился (см. docs/version-control.md):
     //   'size'  = дата + размер в байтах        — один stat, самый дешёвый
@@ -64,6 +70,9 @@ return [
     // Корень оригиналов. Путь проверяется при загрузке конфига.
     'images_base_dir' => __DIR__ . '/../',
     'allowed_extensions' => ['jpg', 'jpeg', 'gif', 'png', 'webp', 'avif', 'svg'],
+    // Пароль панели диагностики /health/. Пустая строка = панель выключена.
+    // Логина нет: только пароль. Задайте длинную случайную строку.
+    'health_password' => '',
 
     // === Пути ===
     'cache_dir' => __DIR__ . '/cache',

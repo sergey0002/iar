@@ -211,6 +211,8 @@ if (!function_exists('iar_legacy_run')) {
             'png_indexed_threshold' => iar_legacy_int($raw, 'png_indexed_threshold', 200, 0),
             'jpeg_progressive' => iar_legacy_bool($raw, 'jpeg_progressive', true),
             'webp_strip_metadata' => iar_legacy_bool($raw, 'webp_strip_metadata', true),
+            'strip_metadata' => iar_legacy_bool($raw, 'strip_metadata', true),
+            'png_optimize' => iar_legacy_bool($raw, 'png_optimize', true),
             'lossless' => iar_legacy_bool($raw, 'lossless', false),
             'auto_format' => iar_legacy_bool($raw, 'auto_format', true),
             'default_mode' => $mode,
@@ -228,6 +230,7 @@ if (!function_exists('iar_legacy_run')) {
             'log_dir' => iar_legacy_str($raw, 'log_dir', $dir . '/log'),
             'logging' => iar_legacy_bool($raw, 'logging', false),
             'log_level' => $level,
+            'health_password' => iar_legacy_str($raw, 'health_password', ''),
         );
     }
 
@@ -242,6 +245,7 @@ if (!function_exists('iar_legacy_run')) {
             $cfg['jpeg_quality'], $cfg['webp_quality'], $cfg['avif_quality'],
             (int) $cfg['lossless'], (int) $cfg['png_indexed'], $cfg['png_indexed_threshold'],
             (int) $cfg['jpeg_progressive'], (int) $cfg['webp_strip_metadata'],
+            (int) $cfg['strip_metadata'], (int) $cfg['png_optimize'],
         ))), 0, 8);
     }
 
@@ -1322,7 +1326,7 @@ if (!function_exists('iar_legacy_run')) {
                 if ($cfg['png_indexed'] && !$cfg['lossless'] && ($threshold === 0 || imagesx($image) <= $threshold)) {
                     imagetruecolortopalette($image, true, 255);
                 }
-                $ok = imagepng($image, null, 6);
+                $ok = imagepng($image, null, 9);
                 break;
             case 'gif':
                 imagetruecolortopalette($image, true, 255);
@@ -1330,7 +1334,13 @@ if (!function_exists('iar_legacy_run')) {
                 break;
             case 'webp':
                 if (function_exists('imagewebp')) {
-                    $ok = imagewebp($image, null, $quality !== null ? $quality : $cfg['webp_quality']);
+                    // Настоящий lossless появился в PHP 8.1 (IMG_WEBP_LOSSLESS).
+                    // Качество 100 — это НЕ lossless, поэтому раньше режим
+                    // 'lossless' в этом движке терял пиксели.
+                    $webpQuality = $cfg['lossless'] && defined('IMG_WEBP_LOSSLESS')
+                        ? IMG_WEBP_LOSSLESS
+                        : ($quality !== null ? $quality : $cfg['webp_quality']);
+                    $ok = imagewebp($image, null, $webpQuality);
                 }
                 break;
             case 'avif':
@@ -1348,7 +1358,187 @@ if (!function_exists('iar_legacy_run')) {
             throw new IarLegacyError(500, 'Image processing failed.', 'Encoder for ' . $target . ' is not available or failed.');
         }
 
+        $data = iar_legacy_optimize($data, $target, $cfg);
+
         return $data;
+    }
+
+    /**
+     * Сжатие без потерь и без внешних зависимостей — зеркало
+     * App\Domain\ImageOptimizer. Пиксели не перекодируются.
+     */
+    function iar_legacy_optimize($data, $target, $cfg)
+    {
+        if ($target === 'jpg' || $target === 'jpeg') {
+            return $cfg['strip_metadata'] ? iar_legacy_strip_jpeg($data) : $data;
+        }
+
+        if ($target === 'png') {
+            return iar_legacy_optimize_png($data, $cfg['strip_metadata'], $cfg['png_optimize']);
+        }
+
+        return $data;
+    }
+
+    /** JPEG: долой EXIF/XMP/COM, но JFIF и цветовой профиль ICC остаются. */
+    function iar_legacy_strip_jpeg($bytes)
+    {
+        $length = strlen($bytes);
+        if ($length < 4 || substr($bytes, 0, 2) !== "\xFF\xD8") {
+            return $bytes;
+        }
+
+        $standalone = array(0x01, 0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9);
+        $out = substr($bytes, 0, 2);
+        $pos = 2;
+
+        while ($pos + 4 <= $length) {
+            if ($bytes[$pos] !== "\xFF") {
+                return $bytes;
+            }
+
+            $marker = ord($bytes[$pos + 1]);
+            if (in_array($marker, $standalone, true)) {
+                $out .= substr($bytes, $pos, 2);
+                $pos += 2;
+                continue;
+            }
+
+            $size = (ord($bytes[$pos + 2]) << 8) | ord($bytes[$pos + 3]);
+            if ($size < 2 || $pos + 2 + $size > $length) {
+                return $bytes;
+            }
+
+            if ($marker === 0xDA) {
+                return $out . substr($bytes, $pos);
+            }
+
+            $payload = substr($bytes, $pos + 4, $size - 2);
+            $isApp = $marker >= 0xE1 && $marker <= 0xEF;
+            $isComment = $marker === 0xFE;
+            $isIcc = $marker === 0xE2 && strncmp($payload, "ICC_PROFILE\0", 12) === 0;
+
+            if (($isApp || $isComment) && !$isIcc) {
+                $pos += 2 + $size;
+                continue;
+            }
+
+            $out .= substr($bytes, $pos, 2 + $size);
+            $pos += 2 + $size;
+        }
+
+        return $bytes;
+    }
+
+    /** PNG: долой текстовые чанки, поток IDAT перепакован на уровне 9. */
+    function iar_legacy_optimize_png($bytes, $stripMetadata = true, $recompress = true)
+    {
+        $length = strlen($bytes);
+        if ($length < 8 || substr($bytes, 0, 8) !== "\x89PNG\x0D\x0A\x1A\x0A") {
+            return $bytes;
+        }
+
+        $meta = array('tEXt', 'zTXt', 'iTXt', 'eXIf', 'tIME');
+        $chunks = array();
+        $idat = '';
+        $idatIndex = null;
+        $pos = 8;
+
+        while ($pos + 8 <= $length) {
+            $size = (ord($bytes[$pos]) << 24) | (ord($bytes[$pos + 1]) << 16)
+                | (ord($bytes[$pos + 2]) << 8) | ord($bytes[$pos + 3]);
+            $type = substr($bytes, $pos + 4, 4);
+            if ($size < 0 || $pos + 12 + $size > $length) {
+                return $bytes;
+            }
+
+            $body = substr($bytes, $pos + 8, $size);
+            $crc = substr($bytes, $pos + 8 + $size, 4);
+            $pos += 12 + $size;
+
+            if ($type === 'acTL') {
+                return $bytes;   // анимированный PNG не трогаем
+            }
+
+            if ($type === 'IDAT') {
+                if ($idatIndex === null) {
+                    $idatIndex = count($chunks);
+                    $chunks[] = array('IDAT', '', '');
+                }
+                $idat .= $body;
+                continue;
+            }
+
+            if ($stripMetadata && in_array($type, $meta, true)) {
+                continue;
+            }
+
+            $chunks[] = array($type, $body, $crc);
+            if ($type === 'IEND') {
+                break;
+            }
+        }
+
+        if ($idatIndex === null || $idat === '' || $chunks === array()) {
+            return $bytes;
+        }
+
+        $stripped = iar_legacy_build_png($chunks, $idatIndex, $idat);
+        if ($recompress && function_exists('gzuncompress')) {
+            $packed = iar_legacy_pack_idat($idat);
+            if (strlen($packed) < strlen($idat)) {
+                $smaller = iar_legacy_build_png($chunks, $idatIndex, $packed);
+                if (strlen($smaller) < strlen($stripped)) {
+                    $stripped = $smaller;
+                }
+            }
+        }
+
+        return strlen($stripped) < $length ? $stripped : $bytes;
+    }
+
+    function iar_legacy_build_png($chunks, $idatIndex, $idat)
+    {
+        $out = "\x89PNG\x0D\x0A\x1A\x0A";
+        foreach ($chunks as $index => $chunk) {
+            list($type, $body, $crc) = $chunk;
+            if ($index === $idatIndex) {
+                $body = $idat;
+                $crc = pack('N', crc32($type . $body));
+            }
+            $out .= pack('N', strlen($body)) . $type . $body . $crc;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Перепаковка zlib-потока IDAT: уровень 9, стратегия FILTERED.
+     * $incremental — тестовый шов: проверяемы обе ветви кодировщика.
+     */
+    function iar_legacy_pack_idat($idat, $incremental = true)
+    {
+        $raw = @gzuncompress($idat);
+        if ($raw === false || $raw === '') {
+            return $idat;
+        }
+
+        if ($incremental && function_exists('deflate_init')) {
+            $context = @deflate_init(ZLIB_ENCODING_DEFLATE, array(
+                'level' => 9,
+                'strategy' => ZLIB_FILTERED,
+                'window' => 15,
+                'memory' => 8,
+            ));
+            $candidate = $context === false ? false : @deflate_add($context, $raw, ZLIB_FINISH);
+            if (is_string($candidate) && $candidate !== '') {
+                return $candidate;
+            }
+        }
+
+        $candidate = @gzcompress($raw, 9);
+
+        return is_string($candidate) ? $candidate : $idat;
     }
 
     /** SVG: как есть; растеризация — только если есть Imagick. */

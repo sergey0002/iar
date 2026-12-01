@@ -40,6 +40,7 @@ final class Config
         public readonly bool $autoFormat,
         public readonly string $cacheInvalidation,
         public readonly bool $cacheAutoClean,
+        public readonly int $cacheMaxSize,
         public readonly bool $redirectToCache,
         public readonly bool $staticMode,
         public readonly bool $disableCache,
@@ -147,6 +148,9 @@ final class Config
             autoFormat: self::bool($raw, 'auto_format', true),
             cacheInvalidation: $invalidation,
             cacheAutoClean: self::bool($raw, 'cache_auto_clean', true),
+            // Квота кеша в байтах: 0 = без ограничения. Движок квоту не
+            // применяет — её накладывают cron и tools/cache.php enforce.
+            cacheMaxSize: self::nonNegativeInt($raw, 'cache_max_size', 0),
             redirectToCache: self::bool($raw, 'redirect_to_cache', true),
             staticMode: self::bool($raw, 'static_mode', false),
             disableCache: self::bool($raw, 'disable_cache', false),

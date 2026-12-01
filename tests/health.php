@@ -26,6 +26,7 @@ require_once $root . '/health/cache_tree.php';
 require_once $root . '/health/view.php';
 require_once $root . '/health/scanner.php';
 require_once $root . '/health/batch.php';
+require_once $root . '/api.php';
 
 $GLOBALS['iarh_checks'] = 0;
 $GLOBALS['iarh_failed'] = array();
@@ -893,6 +894,162 @@ iarh_same(50, $leafCount, 'в папке не больше 50 листьев');
 iarh_ok($moreNode !== null, 'агрегат «…и ещё N» присутствует');
 iarh_same(5, $moreNode['files'], 'в «…и ещё» ровно 5 невошедших файлов');
 iarh_same(15, $moreNode['bytes'], 'вес «…и ещё» — сумма мелких листьев (1+2+3+4+5)');
+
+// ---------------------------------------------------------------------------
+// 20. Квота кеша cache_max_size: конфиг, справочник, отображение в панели
+// ---------------------------------------------------------------------------
+
+$cfgQuota = iar_legacy_config($writeConfig(array()));
+iarh_same(0, $cfgQuota['cache_max_size'], 'квота по умолчанию 0 = без ограничения');
+
+$cfgQuota = iar_legacy_config($writeConfig(array('cache_max_size' => 1048576)));
+iarh_same(1048576, $cfgQuota['cache_max_size'], 'квота читается из config.php');
+$writeConfig(array());
+
+$reportQuota = iar_health_config_report($cfgQuota, iar_health_raw_config($configFile));
+$quotaRow = null;
+foreach ($reportQuota['groups'] as $groupQuota) {
+    foreach ($groupQuota['rows'] as $rowQuota) {
+        if ($rowQuota['key'] === 'cache_max_size') {
+            $quotaRow = $rowQuota;
+        }
+    }
+}
+iarh_ok($quotaRow !== null, 'cache_max_size есть в справочнике конфигурации');
+iarh_same(1048576, $quotaRow['value'], 'справочник показывает действующее значение квоты');
+
+// Отображение в секции 3: строки нет без квоты, есть с квотой,
+// предупреждение — только при перерасходе.
+$viewQuota = iar_health_empty_view($cfgQuota);
+ob_start();
+iar_health_render_cache($viewQuota);
+$htmlQuota = ob_get_clean();
+iarh_ok(strpos($htmlQuota, 'Квота:') === false, 'квота не показана, когда не задана');
+
+$viewQuota['quota'] = 1048576;
+ob_start();
+iar_health_render_cache($viewQuota);
+$htmlQuota = ob_get_clean();
+iarh_ok(strpos($htmlQuota, 'Квота: ') !== false, 'заданная квота показана в секции 3');
+iarh_ok(strpos($htmlQuota, 'превысил квоту') === false, 'нет предупреждения в пределах квоты');
+
+$viewQuota['totals']['bytes'] = 500;
+$viewQuota['quota'] = 100;
+ob_start();
+iar_health_render_cache($viewQuota);
+$htmlQuota = ob_get_clean();
+iarh_ok(strpos($htmlQuota, 'превысил квоту') !== false, 'перерасход квоты показан предупреждением');
+iarh_ok(strpos($htmlQuota, 'tools/cache.php enforce') !== false, 'предупреждение подсказывает enforce');
+
+// ---------------------------------------------------------------------------
+// 21. HTTP API: GET-вызовы с JSON вместо картинки (api=info, api=warm)
+// ---------------------------------------------------------------------------
+
+$apiServer = array('REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/index.php', 'SCRIPT_NAME' => '/index.php');
+$apiCfg = $writeConfig(array());
+
+// info: метаданные без генерации.
+ob_start();
+$apiStatus = iar_api_run(array('api' => 'info', 'src' => 'photos/hero.jpg'), $apiServer, $apiCfg);
+$apiBody = ob_get_clean();
+iarh_same(200, $apiStatus, 'api=info: статус 200');
+$apiJson = json_decode($apiBody, true);
+iarh_ok(is_array($apiJson) && isset($apiJson['ok']) && $apiJson['ok'] === true, 'api=info: JSON ok');
+iarh_same('photos/hero.jpg', $apiJson['src'], 'api=info: путь маршрута');
+iarh_same(200, $apiJson['width'], 'api=info: ширина оригинала');
+iarh_same(150, $apiJson['height'], 'api=info: высота оригинала');
+iarh_same('jpg', $apiJson['ext'], 'api=info: расширение');
+iarh_ok($apiJson['bytes'] > 0, 'api=info: вес больше нуля');
+
+ob_start();
+$apiStatus = iar_api_run(array('api' => 'info', 'src' => 'photos/absent.jpg'), $apiServer, $apiCfg);
+$apiBody = ob_get_clean();
+iarh_same(404, $apiStatus, 'api=info: отсутствующий оригинал — 404');
+$apiJson = json_decode($apiBody, true);
+iarh_ok(is_array($apiJson) && $apiJson['ok'] === false, 'api=info: ошибка в формате JSON');
+
+// warm: прогрев двух размеров, затем повторный вызов — hit.
+ob_start();
+$apiStatus = iar_api_run(
+    array('api' => 'warm', 'src' => 'photos/hero.jpg', 'sizes' => '64x48,128x96'),
+    $apiServer,
+    $apiCfg
+);
+$apiBody = ob_get_clean();
+iarh_same(200, $apiStatus, 'api=warm: статус 200');
+$apiJson = json_decode($apiBody, true);
+iarh_ok(is_array($apiJson) && $apiJson['ok'] === true, 'api=warm: JSON ok');
+iarh_same(2, count($apiJson['generated']), 'api=warm: два варианта сгенерированы');
+iarh_same(0, count($apiJson['failed']), 'api=warm: без ошибок');
+iarh_same(false, $apiJson['generated'][0]['hit'], 'api=warm: первый вызов — miss');
+iarh_ok($apiJson['generated'][0]['bytes'] > 0, 'api=warm: записан файл варианта');
+$warmed = glob($site . '/iar/cache/hero__64x48__*.jpg');
+iarh_same(1, is_array($warmed) ? count($warmed) : 0, 'api=warm: файл 64x48 появился в кеше');
+
+ob_start();
+$apiStatus = iar_api_run(
+    array('api' => 'warm', 'src' => 'photos/hero.jpg', 'sizes' => '64x48'),
+    $apiServer,
+    $apiCfg
+);
+$apiBody = ob_get_clean();
+$apiJson = json_decode($apiBody, true);
+iarh_same(true, $apiJson['generated'][0]['hit'], 'api=warm: повторный вызов — hit');
+
+// warm с явным форматом.
+ob_start();
+iar_api_run(
+    array('api' => 'warm', 'src' => 'photos/hero.jpg', 'sizes' => '32x24', 'fm' => 'webp'),
+    $apiServer,
+    $apiCfg
+);
+$apiBody = ob_get_clean();
+$apiJson = json_decode($apiBody, true);
+iarh_same('webp', $apiJson['fm'], 'api=warm: fm в ответе');
+$warmedWebp = glob($site . '/iar/cache/hero__32x24__*.webp');
+iarh_same(1, is_array($warmedWebp) ? count($warmedWebp) : 0, 'api=warm: webp-вариант записан');
+
+// Ошибки ввода: всегда JSON, никогда — картинка.
+$apiErrors = array(
+    array(array('api' => 'warm', 'src' => 'photos/hero.jpg'), 400, 'без sizes'),
+    array(array('api' => 'warm', 'src' => 'photos/hero.jpg', 'sizes' => 'abc'), 400, 'битый размер'),
+    array(array('api' => 'warm', 'src' => 'photos/hero.jpg', 'sizes' => '0x0'), 400, 'нулевой размер'),
+    array(array('api' => 'warm', 'src' => 'photos/absent.jpg', 'sizes' => '64x48'), 404, 'нет оригинала'),
+    array(array('api' => 'warm', 'src' => '../legacy.php', 'sizes' => '64x48'), 404, 'выход из корня'),
+    array(array('api' => 'info'), 400, 'info без src'),
+    array(array('api' => 'bogus'), 400, 'неизвестный api'),
+    array(array('api' => 'warm', 'src' => 'photos/hero.jpg', 'sizes' => '64x48', 'fm' => 'bmp'), 400, 'битый fm'),
+);
+foreach ($apiErrors as $apiCase) {
+    ob_start();
+    $apiStatus = iar_api_run($apiCase[0], $apiServer, $apiCfg);
+    $apiBody = ob_get_clean();
+    iarh_same($apiCase[1], $apiStatus, 'api ошибка: ' . $apiCase[2]);
+    $apiJson = json_decode($apiBody, true);
+    iarh_ok(is_array($apiJson) && isset($apiJson['ok']) && $apiJson['ok'] === false,
+        'api ошибка в JSON: ' . $apiCase[2]);
+}
+
+// Больше 16 размеров за вызов — отказ.
+$tooMany = implode(',', array_fill(0, 17, '64x48'));
+ob_start();
+$apiStatus = iar_api_run(
+    array('api' => 'warm', 'src' => 'photos/hero.jpg', 'sizes' => $tooMany),
+    $apiServer,
+    $apiCfg
+);
+$apiBody = ob_get_clean();
+iarh_same(400, $apiStatus, 'api=warm: не больше 16 размеров за вызов');
+
+// Метод POST запрещён.
+$apiPost = $apiServer;
+$apiPost['REQUEST_METHOD'] = 'POST';
+ob_start();
+$apiStatus = iar_api_run(array('api' => 'info', 'src' => 'photos/hero.jpg'), $apiPost, $apiCfg);
+$apiBody = ob_get_clean();
+iarh_same(405, $apiStatus, 'api: POST отклонён (405)');
+$apiJson = json_decode($apiBody, true);
+iarh_ok(is_array($apiJson) && $apiJson['ok'] === false, 'api=405: ответ в JSON');
 
 // ---------------------------------------------------------------------------
 

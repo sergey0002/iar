@@ -419,7 +419,7 @@ Details and all measurements: [docs/compression.md](docs/compression.md).
 | **Atomic cache** | Temp file + `rename`, `flock` against stampede. |
 | **Safe SVG** | `Content-Security-Policy` and `nosniff` on the PHP path too, not only in Apache. |
 | **HEAD and 405** | Proper bodyless `HEAD`, `405` + `Allow` for other methods. |
-| **100% test coverage** | Unit plus integration HTTP scenarios, coverage gate in CI. |
+| **100% test coverage** | Unit plus integration HTTP scenarios, coverage gates run manually. |
 
 ---
 
@@ -517,8 +517,9 @@ broken JSON).
 Current results: **743 unit tests** (740 passed, 3 skipped — GD without AVIF and two
 `ctime` tests that cannot be reproduced on the WebAssembly filesystem),
 **70 of 70** HTTP scenarios, line coverage **1665/1665 = 100 %**, PHP **7.0 → 8.4**
-with no failures (83–85 policy checks, 40 version-freshness checks and 71 diagnostics-panel
-checks on every version). Full test & CI guide: [`docs/testing.md`](docs/testing.md).
+with no failures (83–85 policy checks, 40 version-freshness checks and 284 diagnostics-panel
+checks on every version). Full testing guide (the CI workflow was removed; checks run
+manually): [`docs/testing.md`](docs/testing.md).
 
 ---
 
@@ -704,7 +705,7 @@ reported in the `X-Iar-Engine` header.
 - [Lossless compression & optimization](docs/compression.md) (in Russian)
 - [Diagnostics panel `/health/`](docs/health-panel.md) (in Russian)
 - [Architecture, dual engines, reliability & security](docs/architecture.md) (in Russian)
-- [Testing, coverage gates & CI](docs/testing.md) (in Russian)
+- [Testing & coverage gates](docs/testing.md) (in Russian)
 - [Changelog / release history](CHANGELOG.md) (in Russian)
 
 ---

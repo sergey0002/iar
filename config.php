@@ -66,6 +66,9 @@ return [
     // Прежнее значение 'mtime' принимается и означает 'ctime'.
     'cache_invalidation' => 'ctime',
     'cache_auto_clean' => true,     // удалять устаревшие варианты оригинала (все размеры)
+    'cache_max_size' => 0,          // квота кеша в байтах: 0 = без ограничения;
+                                    // применяет cron (tools/cache.php enforce), не движок —
+                                    // при превышении удаляются самые старые варианты
     'redirect_to_cache' => true,    // редирект на статичный файл кеша (быстрее, воркер свободен)
     'static_mode' => false,         // true = без проверки версии, 301, immutable
     'disable_cache' => false,       // true = всегда перегенерировать (разработка)

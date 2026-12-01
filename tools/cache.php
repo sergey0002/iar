@@ -8,6 +8,7 @@
  *   php tools/cache.php clean --older-than=30d    — удалить варианты старше N (s|m|h|d|w)
  *   php tools/cache.php clean --orphans           — удалить варианты удалённых оригиналов
  *   php tools/cache.php clean --max-size=500M     — удалить самые старые, пока вес > лимита
+ *   php tools/cache.php enforce                   — применить квоту cache_max_size из конфига
  *   php tools/cache.php wipe                      — удалить всё содержимое кеша
  *
  * Любой clean/wipe принимает --dry-run. Кеш полностью удаляемый: после
@@ -104,6 +105,26 @@ function parse_age($value)
     return $number * $factor;
 }
 
+/** Самые старые файлы (по mtime), которых достаточно удалить, чтобы вес ≤ лимита. */
+function select_oldest_over($entries, $limit)
+{
+    $all = $entries;
+    usort($all, function ($a, $b) {
+        return $a['mtime'] === $b['mtime'] ? 0 : ($a['mtime'] < $b['mtime'] ? -1 : 1);
+    });
+    $total = array_sum(array_column($all, 'size'));
+    $selected = array();
+    foreach ($all as $entry) {
+        if ($total <= $limit) {
+            break;
+        }
+        $selected[$entry['name']] = $entry;
+        $total -= $entry['size'];
+    }
+
+    return $selected;
+}
+
 function remove_entries($entries, $dryRun)
 {
     $removed = 0;
@@ -146,6 +167,17 @@ if ($command === 'stats') {
     echo 'Кеш: ' . $cacheDir . "\n";
     echo 'Файлов: ' . count($entries) . ', вес: ' . human_bytes($total) . "\n";
     echo 'Уникальных оригиналов: ' . count($bySource) . "\n";
+    $quota = (int) $cfg['cache_max_size'];
+    if ($quota > 0) {
+        $pct = $quota > 0 ? round($total * 100 / $quota, 1) : 0;
+        echo 'Квота: ' . human_bytes($quota) . ', занято ' . $pct . ' %'
+            . ($total > $quota
+                ? ' — ПРЕВЫШЕНА на ' . human_bytes($total - $quota) . ' (php tools/cache.php enforce)'
+                : '')
+            . "\n";
+    } else {
+        echo "Квота: не задана (cache_max_size = 0 — без ограничения)\n";
+    }
     echo "По форматам:\n";
     foreach ($byExt as $ext => $n) {
         echo '  ' . str_pad($ext === '' ? '(без расширения)' : $ext, 8) . $n . "\n";
@@ -226,20 +258,8 @@ if ($command === 'clean') {
 
     if (isset($options['max-size']) && is_string($options['max-size'])) {
         $limit = parse_size($options['max-size']);
-        $all = $entries;
-        usort($all, function ($a, $b) {
-            return $a['mtime'] === $b['mtime'] ? 0 : ($a['mtime'] < $b['mtime'] ? -1 : 1);
-        });
-        $total = array_sum(array_column($all, 'size'));
-        foreach ($all as $entry) {
-            if ($total <= $limit) {
-                break;
-            }
-            if (isset($selected[$entry['name']])) {
-                continue;
-            }
-            $selected[$entry['name']] = $entry;
-            $total -= $entry['size'];
+        foreach (select_oldest_over(array_values($entries), $limit) as $name => $entry) {
+            $selected[$name] = $entry;
         }
         $reasons[] = 'лимит веса ' . $options['max-size'];
     }
@@ -254,6 +274,34 @@ if ($command === 'clean') {
     exit(0);
 }
 
+if ($command === 'enforce') {
+    // Квота cache_max_size из конфига (или явный --max-size= для разовой операции).
+    // Это и есть «крон по очистке»: запуск по расписанию держит кеш в лимите.
+    $limit = isset($options['max-size']) && is_string($options['max-size'])
+        ? parse_size($options['max-size'])
+        : (int) $cfg['cache_max_size'];
+    if ($limit <= 0) {
+        echo "Квота не задана: cache_max_size = 0 (без ограничения).\n";
+        echo "Задайте 'cache_max_size' в config.php или передайте --max-size=500M.\n";
+        exit(1);
+    }
+
+    $entries = cache_entries($cacheDir);
+    $total = array_sum(array_column($entries, 'size'));
+    $selected = select_oldest_over($entries, $limit);
+    list($removed, $bytes) = remove_entries(array_values($selected), $dryRun);
+    if ($removed > 0 || $dryRun) {
+        cache_report('Квота ' . human_bytes($limit) . ', удалено до лимита', $removed, $bytes, $dryRun);
+    } else {
+        printf(
+            "Кеш в пределах квоты: %s из %s, удалять нечего.\n",
+            human_bytes($total),
+            human_bytes($limit)
+        );
+    }
+    exit(0);
+}
+
 echo <<<TEXT
 Управление кешем IAR (PHP 7.0+, без зависимостей)
 
@@ -263,6 +311,9 @@ echo <<<TEXT
   php tools/cache.php clean --older-than=30d [--dry-run]
   php tools/cache.php clean --orphans [--dry-run]
   php tools/cache.php clean --max-size=500M [--dry-run]
+  php tools/cache.php enforce [--max-size=500M] [--dry-run]
+                            применить квоту cache_max_size из config.php
+                            (удаляются самые старые варианты; для cron)
   php tools/cache.php wipe [--dry-run]
 
 Кеш можно удалить целиком в любой момент — варианты пересоздаются

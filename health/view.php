@@ -496,6 +496,21 @@ CSS;
             . '<td class="note">' . iar_health_e($scan['cache_dir'])
             . ($scan['writable'] ? '' : ' — нет прав на запись') . '</td></tr></table>';
 
+        // Квота cache_max_size (0 = без ограничения) — показываем использование и перерасход.
+        $iarHealthQuota = isset($data['quota']) ? (int) $data['quota'] : 0;
+        if ($iarHealthQuota > 0) {
+            $iarHealthOver = (int) $totals['bytes'] - $iarHealthQuota;
+            $iarHealthPct = round((int) $totals['bytes'] * 100 / $iarHealthQuota, 1);
+            echo '<p class="lead">Квота: ' . iar_health_e(iar_health_bytes($iarHealthQuota))
+                . ' — занято ' . iar_health_e($iarHealthPct) . ' %.</p>';
+            if ($iarHealthOver > 0) {
+                echo '<div class="box warn"><h4>Кеш превысил квоту</h4><p class="lead">Лишних на '
+                    . iar_health_e(iar_health_bytes($iarHealthOver))
+                    . '. Самые старые варианты удалит cron: <code>php tools/cache.php enforce</code>'
+                    . ' (см. docs/cache.md).</p></div>';
+            }
+        }
+
         if ($isSnapshot) {
             iar_health_render_health_summary($data);
         }

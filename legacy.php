@@ -219,6 +219,8 @@ if (!function_exists('iar_legacy_run')) {
             'default_gravity' => $gravity,
             'cache_invalidation' => $invalidation,
             'cache_auto_clean' => iar_legacy_bool($raw, 'cache_auto_clean', true),
+            // Квота кеша в байтах: 0 = без ограничения; применяет cron/tools.
+            'cache_max_size' => iar_legacy_int($raw, 'cache_max_size', 0, 0),
             'redirect_to_cache' => iar_legacy_bool($raw, 'redirect_to_cache', true),
             'static_mode' => iar_legacy_bool($raw, 'static_mode', false),
             'disable_cache' => iar_legacy_bool($raw, 'disable_cache', false),

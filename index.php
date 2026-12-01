@@ -13,6 +13,16 @@ declare(strict_types=1);
  * docs/remediation-plan.md). Здесь только сборка и запуск.
  */
 
+// HTTP API (JSON вместо картинки): ?api=info | ?api=warm — см. docs/url-api.md.
+// Вызывается до выбора движка: API работает на любом PHP без Composer
+// и использует общий кеш, поэтому варианты тут же отдаются как hit.
+if (isset($_GET['api'])) {
+    require_once __DIR__ . '/api.php';
+    iar_api_run($_GET, $_SERVER, defined('IAR_CONFIG') ? IAR_CONFIG : __DIR__ . '/config.php');
+
+    return;
+}
+
 // Тестовый шов для измерения покрытия; в production константа не определена.
 $iarAutoload = defined('IAR_AUTOLOAD') ? IAR_AUTOLOAD : __DIR__ . '/vendor/autoload.php';
 

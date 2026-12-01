@@ -195,6 +195,8 @@ $iarHealthJob = iar_health_job_load($iarHealthCfg);
 $iarHealthView = $iarHealthSnap !== null
     ? iar_health_snapshot_view($iarHealthSnap)
     : iar_health_empty_view($iarHealthCfg);
+// Квота кеша — настройка, а не данные снимка: подставляем при рендере.
+$iarHealthView['quota'] = (int) ($iarHealthCfg['cache_max_size'] ?? 0);
 iar_health_render_cache(
     $iarHealthView,
     $iarHealthJob !== null && empty($iarHealthJob['done']) ? $iarHealthJob : null

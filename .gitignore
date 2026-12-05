@@ -1,0 +1,10 @@
+# Ветка dist: vendor/ СОБРАН и отслеживается намеренно.
+/cache/*
+!/cache/.gitkeep
+/log/*
+!/log/.gitkeep
+/config.local.php
+/aliases.local.json
+*.log
+.DS_Store
+Thumbs.db

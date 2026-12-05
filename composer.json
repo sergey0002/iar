@@ -1,0 +1,25 @@
+{
+    "name": "noffprod/iar",
+    "description": "Portable PHP image resizer with transparent caching (WebP/AVIF, crop, smart PNG)",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.1",
+        "ext-gd": "*",
+        "intervention/image": "^3.11"
+    },
+    "suggest": {
+        "ext-exif": "Needed to honour EXIF orientation of JPEG photos (otherwise rotation is silently skipped)",
+        "ext-imagick": "Needed to rasterize SVG sources into raster formats"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    },
+    "minimum-stability": "stable"
+}

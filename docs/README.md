@@ -49,15 +49,12 @@
 ## Быстрый старт
 
 ```bash
-# 1. Клонируйте проект в каталог сайта
+# 1. Клонируйте готовую сборку (ветка dist: код + собранный vendor, без Composer)
 cd /var/www/site/public
-git clone https://github.com/sergey0002/iar.git iar
+git clone --depth 1 --branch dist https://github.com/sergey0002/iar.git iar
 cd iar
 
-# 2. (Рекомендуется для PHP >= 8.1) Установите зависимости основного движка
-composer install --no-dev --optimize-autoloader
-
-# 3. Создайте локальный конфиг (не отслеживается Git и сохраняется при git pull)
+# 2. Создайте локальный конфиг (не отслеживается Git и сохраняется при обновлении)
 cat > config.local.php << 'PHP'
 <?php
 
@@ -69,6 +66,12 @@ return [
     'health_password' => 'замените-на-длинную-случайную-строку',
 ];
 PHP
+```
+
+Обновление установки из ветки `dist` до самой свежей сборки — одной командой без Composer:
+
+```bash
+cd /var/www/site/public/iar && ./update.sh
 ```
 
 После этого любое изображение в корне сайта доступно через `/iar/`:

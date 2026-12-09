@@ -411,7 +411,7 @@ final class Application
 
         $relative = substr($cacheDir, strlen($root));
 
-        return '/' . ($relative === '' ? '' : $relative . '/') . basename($cachePath);
+        return '/' . ($relative === '' ? '' : $relative . '/') . rawurlencode(basename($cachePath));
     }
 
     /** Fallback на оригинал с явной причиной (аудит B-01, L-06). */

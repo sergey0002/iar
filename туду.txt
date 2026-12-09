@@ -1,0 +1,11 @@
+legacy.php — не атавизм, он реально используется в нескольких местах.
+
+1. Резервный движок (fallback). index.php:32-49: если PHP < 8.1 или нет vendor/autoload.php, вся обработка идёт через legacy.php (чистый GD, PHP 7.0, ноль зависимостей). Многие хостинги без Composer работают именно на нём.
+
+2. Загрузчик/парсер конфига — даже в основном движке. health/index.php:38-51 всегда подключает legacy.php ради iar_legacy_config() (якобы «чтобы значения не расходились» с legacy). Без него панель /health/ не читает конфиг.
+
+3. CLI кеша. tools/cache.php:26 делает require_once legacy.php и использует iar_legacy_config/router/route/hash_marker — работает без Composer.
+
+4. Общие функции с основным движком. health/ и scanner вызывают iar_legacy_fingerprint, iar_legacy_version (health/scanner.php:907, health/batch.php:301, health/config_report.php:89) — те же правила кеш-ключа, что и src/.
+
+Итого: в ветке dist файл нужен обязательно. Удалять нельзя — без него сломаются fallback-движок, панель /health/ и tools/cache.php. Он не дублирует src/, а покрывает PHP 7.0–8.0 и окружения без Composer (это заявленная в README фича «portable, zero-dependency»).

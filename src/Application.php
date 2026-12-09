@@ -100,18 +100,13 @@ final class Application
             throw new NotFoundException('Source file not found.');
         }
 
-        $baseDir = $this->config->imagesBaseDir;
-        $candidate = $baseDir . ltrim($name, '/\\');
-        $resolved = realpath($candidate);
-
-        if ($resolved === false) {
+        try {
+            $resolved = ImagePath::resolve($this->config->imagesBaseDir, $name);
+        } catch (\DomainException $e) {
+            throw new ForbiddenException($e->getMessage());
+        }
+        if ($resolved === null) {
             throw new NotFoundException('Source file not found.');
-        }
-        if (!str_starts_with($resolved, $baseDir)) {
-            throw new ForbiddenException('Path is outside the images base directory.');
-        }
-        if (!is_file($resolved)) {
-            throw new NotFoundException('Source is not a file.');
         }
 
         $extension = strtolower((string) pathinfo($resolved, PATHINFO_EXTENSION));
@@ -402,16 +397,9 @@ final class Application
             return null;
         }
 
-        $root = rtrim(str_replace('\\', '/', $rootReal), '/') . '/';
-        $cacheDir = str_replace('\\', '/', $cacheReal);
+        $relative = ImagePath::relativeTo($rootReal, $cacheReal . DIRECTORY_SEPARATOR);
 
-        if (!str_starts_with($cacheDir . '/', $root)) {
-            return null;
-        }
-
-        $relative = substr($cacheDir, strlen($root));
-
-        return '/' . ($relative === '' ? '' : $relative . '/') . rawurlencode(basename($cachePath));
+        return $relative === null ? null : '/' . ImagePath::encodeUrlPath($relative . ImagePath::filename($cachePath));
     }
 
     /** Fallback на оригинал с явной причиной (аудит B-01, L-06). */

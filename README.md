@@ -41,6 +41,8 @@ IAR is a **portable folder**, not a service:
 
 ## 🚀 Quick Start
 
+Development happens on `main`, with documentation, tests, and development tools. Use `release/2.0` for stable 2.0 sources or `dist` for the ready-to-run build from the release branch. See [testing](docs/testing.md) and [installation](docs/installation-and-updating.md).
+
 ### Installation
 
 On **PHP ≥ 8.1**, install **Intervention Image v3** via Composer inside the `iar/` folder to enable the full engine (`src/`). On **PHP 7.0–8.0** or without Composer, `index.php` automatically uses the built-in zero-dependency GD engine (`legacy.php`).
@@ -62,7 +64,7 @@ cd iar && ./update.sh
 **Method B — from sources via Git + Composer:**
 
 ```bash
-git clone https://github.com/sergey0002/iar.git
+git clone --branch release/2.0 https://github.com/sergey0002/iar.git
 cd iar
 composer install --no-dev --optimize-autoloader
 ```

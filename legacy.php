@@ -29,8 +29,13 @@
  *     растеризуем);
  *   - AVIF/WebP доступны только если соответствующая функция есть в GD.
  *
- * Файл не подключает ничего из src/ и не требует автозагрузчика.
+ * Файл не требует автозагрузчика. В полной поставке использует общий
+ * обработчик путей, а при отдельном копировании сохраняет базовый поиск.
  */
+
+if (is_file(__DIR__ . '/src/ImagePath.php')) {
+    require_once __DIR__ . '/src/ImagePath.php';
+}
 
 if (!function_exists('iar_legacy_run')) {
 
@@ -500,6 +505,11 @@ if (!function_exists('iar_legacy_run')) {
     /** Имя файла из URI (приоритет) или ?name=. NULL, если имени нет. */
     function iar_legacy_name($get, $server)
     {
+        $apacheName = iar_legacy_str($server, 'REDIRECT_IAR_IMAGE_NAME', '');
+        if ($apacheName !== '') {
+            return strpos($apacheName, "\0") === false ? $apacheName : null;
+        }
+
         $scriptDir = rtrim(str_replace('\\', '/', dirname(iar_legacy_str($server, 'SCRIPT_NAME', '/index.php'))), '/');
         $path = parse_url(iar_legacy_str($server, 'REQUEST_URI', ''), PHP_URL_PATH);
         $path = is_string($path) ? rawurldecode($path) : '';
@@ -539,8 +549,14 @@ if (!function_exists('iar_legacy_run')) {
             }
         }
 
-        $resolved = realpath($cfg['base'] . ltrim($name, '/\\'));
-        if ($resolved === false) {
+        $sharedPath = class_exists('App\\ImagePath', false);
+        try {
+            $resolved = $sharedPath ? \App\ImagePath::resolve($cfg['base'], $name)
+                : realpath($cfg['base'] . ltrim($name, '/\\'));
+        } catch (DomainException $e) {
+            throw new IarLegacyError(403, 'Access denied.', $e->getMessage());
+        }
+        if ($resolved === false || $resolved === null) {
             throw new IarLegacyError(404, 'File not found.', 'Source file not found: ' . $name);
         }
         if (strpos($resolved, $cfg['base']) !== 0) {
@@ -675,7 +691,15 @@ if (!function_exists('iar_legacy_run')) {
     {
         $relative = strpos($path, $base) === 0 ? substr($path, strlen($base)) : $path;
 
-        return str_replace('\\', '/', $relative);
+        return DIRECTORY_SEPARATOR === '\\' || preg_match('~^[A-Za-z]:\\\\~', $base) === 1
+            ? str_replace('\\', '/', $relative)
+            : $relative;
+    }
+
+    function iar_legacy_cache_stem($source)
+    {
+        return class_exists('App\\ImagePath', false) ? \App\ImagePath::cacheStem($source)
+            : pathinfo($source, PATHINFO_FILENAME);
     }
 
     function iar_legacy_crop_suffix($crop)
@@ -703,7 +727,7 @@ if (!function_exists('iar_legacy_run')) {
 
     function iar_legacy_key($source, $cfg, $params, $mtime, $size = 0, $ctime = 0, $contentHash = '')
     {
-        return pathinfo($source, PATHINFO_FILENAME)
+        return iar_legacy_cache_stem($source)
             . '__' . $params['width'] . 'x' . $params['height']
             . iar_legacy_crop_suffix($params['crop'])
             . iar_legacy_mode_suffix($params)
@@ -908,7 +932,7 @@ if (!function_exists('iar_legacy_run')) {
                     return iar_legacy_error_response($e, $head);
                 }
 
-                return iar_legacy_original_redirect($get, $server, $cfg, $head, $e->getMessage(), $started, $route);
+                return iar_legacy_original_redirect($get, $server, $cfg, $head, $e->getMessage(), $started, $route, $source);
             }
         }
 
@@ -1023,6 +1047,11 @@ if (!function_exists('iar_legacy_run')) {
             return null;
         }
 
+        if (class_exists('App\\ImagePath', false)) {
+            $relative = \App\ImagePath::relativeTo($rootReal, $cacheReal . DIRECTORY_SEPARATOR);
+            return $relative === null ? null : '/' . \App\ImagePath::encodeUrlPath($relative . \App\ImagePath::filename($cachePath));
+        }
+
         $root = rtrim(str_replace('\\', '/', $rootReal), '/') . '/';
         $cacheDir = str_replace('\\', '/', $cacheReal);
         if (strpos($cacheDir . '/', $root) !== 0) {
@@ -1031,7 +1060,8 @@ if (!function_exists('iar_legacy_run')) {
 
         $relative = substr($cacheDir, strlen($root));
 
-        return '/' . ($relative === '' ? '' : $relative . '/') . basename($cachePath);
+        return '/' . ($relative === '' ? '' : implode('/', array_map('rawurlencode', explode('/', $relative))) . '/')
+            . rawurlencode(basename($cachePath));
     }
 
     // =====================================================================
@@ -1046,7 +1076,7 @@ if (!function_exists('iar_legacy_run')) {
         if ($cfg['cache_auto_clean'] && ($mtime > 0 || $contentHash !== '')) {
             iar_legacy_clean_old(
                 $cfg['cache_dir'],
-                pathinfo($source, PATHINFO_FILENAME) . '__',
+                iar_legacy_cache_stem($source) . '__',
                 iar_legacy_hash_marker($source, $cfg['base']),
                 basename($cachePath),
                 iar_legacy_version($mtime, $size, $ctime, $contentHash) . iar_legacy_fingerprint($cfg) . '.'
@@ -1730,12 +1760,13 @@ if (!function_exists('iar_legacy_run')) {
     }
 
     /** Сбой обработки → редирект на оригинал (картинка не исчезает). */
-    function iar_legacy_original_redirect($get, $server, $cfg, $head, $reason, $started, $route = null)
+    function iar_legacy_original_redirect($get, $server, $cfg, $head, $reason, $started, $route = null, $source = null)
     {
         $scriptDir = rtrim(str_replace('\\', '/', dirname(iar_legacy_str($server, 'SCRIPT_NAME', '/index.php'))), '/');
         $parentDir = rtrim(str_replace('\\', '/', dirname($scriptDir)), '/');
         $name = $route === null ? iar_legacy_name($get, $server) : $route['name'];
-        $url = $parentDir . '/' . ltrim((string) $name, '/\\');
+        $relative = $source !== null ? iar_legacy_relative($source, $cfg['base']) : ltrim((string) $name, '/\\');
+        $url = $parentDir . '/' . implode('/', array_map('rawurlencode', explode('/', $relative)));
         $alias = $route === null ? null : $route['alias'];
 
         // Псевдоним скрывает реальный путь: редиректить некуда, отдаём тело.

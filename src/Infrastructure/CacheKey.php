@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure;
 
 use App\Domain\ResizeParams;
+use App\ImagePath;
 
 /**
  * Построение кеш-ключа.
@@ -28,7 +29,7 @@ final class CacheKey
     ): string {
         $relative = self::relativePath($filePath, $baseDir);
         $hash = md5($relative);
-        $filename = pathinfo($filePath, PATHINFO_FILENAME);
+        $filename = ImagePath::cacheStem($filePath);
 
         return $filename
             . '__' . $params->width . 'x' . $params->height
@@ -73,7 +74,7 @@ final class CacheKey
     /** Префикс имени файла для поиска вариантов кеша. */
     public static function filenamePrefix(string $filePath): string
     {
-        return pathinfo($filePath, PATHINFO_FILENAME) . '__';
+        return ImagePath::cacheStem($filePath) . '__';
     }
 
     /** Маркер хеша исходного пути внутри имени кеш-файла. */
@@ -89,6 +90,8 @@ final class CacheKey
             ? substr($filePath, strlen($baseDir))
             : $filePath;
 
-        return str_replace('\\', '/', $relative);
+        return DIRECTORY_SEPARATOR === '\\' || preg_match('~^[A-Za-z]:\\\\~', $baseDir) === 1
+            ? str_replace('\\', '/', $relative)
+            : $relative;
     }
 }

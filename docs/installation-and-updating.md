@@ -41,11 +41,11 @@ git clone --depth 1 --branch dist https://github.com/sergey0002/iar.git iar
 
 ### Способ Б — из исходников через Git + Composer
 
-Нужен, если вы хотите собирать самую свежую ветку разработки и управлять зависимостями:
+Для установки из стабильных исходников используйте `release/2.0`. Новые изменения проходят проверку в `main` и переходят в релиз отдельным решением при выпуске.
 
 ```bash
 cd /путь/к/корню/сайта
-git clone https://github.com/sergey0002/iar.git iar
+git clone --branch release/2.0 https://github.com/sergey0002/iar.git iar
 cd iar
 ```
 
@@ -101,7 +101,7 @@ chmod 755 /путь/к/корню/сайта/iar/cache /путь/к/корню/�
 2. Блокирует любые скрытые файлы и папки (`.git/`, `.env`, `.htaccess` и др.) кодом `403`.
 3. Закрывает служебные каталоги `log/`, `vendor/`, `src/`, `docs/`, `tests/`, `tools/` кодом `403`.
 4. Отдаёт уже существующие файлы в `cache/` силами самого Apache (без запуска PHP) с заголовками `Cache-Control: public, max-age=31536000, immutable` и `X-Content-Type-Options: nosniff`.
-5. Проксирует запросы к изображениям (`jpg`, `jpeg`, `png`, `gif`, `webp`, `avif`, `svg`) в `index.php?name=...` с флагом `[L,QSA,NC,B]` (флаг `[B]` защищает имена файлов с символом `&`).
+5. Передаёт запросы к изображениям в `index.php`, сохраняя исходные параметры запроса. Apache передаёт имя файла отдельной переменной, поэтому пробелы, `&`, `#` и другие символы в имени не меняют параметры.
 6. Запрещает прямой вызов любых `.php`-файлов, кроме точек входа `index.php` и `health/index.php`.
 7. Закрывает конфигурационные и сборочные файлы (`config.php`, `config.local.php`, `aliases.json`, `aliases.local.json`, `composer.json`, `composer.lock`, `*.log`).
 8. Добавляет `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` для `.svg` при прямой раздаче из кеша.

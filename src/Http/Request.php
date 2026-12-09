@@ -61,7 +61,10 @@ final class Request
         $requestUri = self::scalarString($server, 'REQUEST_URI', '');
         $documentRoot = self::scalarString($server, 'DOCUMENT_ROOT', '');
 
-        $name = self::resolveName($get, $scriptName, $requestUri);
+        $name = self::scalarString($server, 'REDIRECT_IAR_IMAGE_NAME', '');
+        if ($name === '') {
+            $name = self::resolveName($get, $scriptName, $requestUri);
+        }
         $route = ($router ?? PathRouter::disabled())->route($name);
 
         // Параметры из пути — это значения по умолчанию: явный ?w= всегда важнее.

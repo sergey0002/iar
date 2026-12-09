@@ -256,6 +256,11 @@ final class Bootstrap
      */
     private static function requestedName(array $get, array $server): ?string
     {
+        $apacheName = $server['REDIRECT_IAR_IMAGE_NAME'] ?? null;
+        if (is_string($apacheName) && $apacheName !== '') {
+            return str_contains($apacheName, "\0") ? null : $apacheName;
+        }
+
         $scriptDir = rtrim(str_replace('\\', '/', dirname((string) ($server['SCRIPT_NAME'] ?? '/index.php'))), '/');
         $path = parse_url((string) ($server['REQUEST_URI'] ?? ''), PHP_URL_PATH);
         $path = is_string($path) ? rawurldecode($path) : '';

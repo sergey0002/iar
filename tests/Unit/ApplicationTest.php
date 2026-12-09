@@ -108,6 +108,38 @@ final class ApplicationTest extends TestCase
         self::assertSame('hit', $this->logger->lastEvent());
     }
 
+    public function testCaseVariantsShareOneCachedImage(): void
+    {
+        mkdir($this->site . '/Фото & Кадры');
+        copy($this->site . '/photo.jpg', $this->site . '/Фото & Кадры/Большой #Кадр.JPG');
+        $resizer = new FakeResizer();
+        $app = $this->app(['redirect_to_cache' => true], $resizer);
+
+        $first = $this->handle($app, ['w' => '20', 'name' => 'does-not-exist.jpg'], [
+            'REDIRECT_IAR_IMAGE_NAME' => 'Фото & Кадры/Большой #Кадр.JPG',
+        ]);
+        $second = $this->handle($app, ['w' => '20', 'name' => 'фото & кадры/большой #кадр.jpg']);
+
+        self::assertSame(302, $first->status);
+        self::assertSame($first->headerValue('Location'), $second->headerValue('Location'));
+        self::assertStringContainsString('%23', (string) $first->headerValue('Location'));
+        self::assertSame(1, $resizer->calls);
+    }
+
+    public function testAmbiguousFilenameRequiresExactCase(): void
+    {
+        copy($this->site . '/photo.jpg', $this->site . '/Case.jpg');
+        if (is_file($this->site . '/case.jpg')) {
+            self::markTestSkipped('Requires a case-sensitive filesystem.');
+        }
+        copy($this->site . '/photo.jpg', $this->site . '/case.jpg');
+        $app = $this->app();
+        self::assertSame(200, $this->handle($app, ['name' => 'Case.jpg'])->status);
+        self::assertSame(200, $this->handle($app, ['name' => 'case.jpg'])->status);
+        $this->expectException(NotFoundException::class);
+        $this->handle($app, ['name' => 'CASE.JPG']);
+    }
+
     /** Аудит B-14: no-op не перекодирует, а копирует байты оригинала. */
     public function testNoOpCopiesOriginalBytes(): void
     {

@@ -41,6 +41,8 @@ IAR — **переносимая папка**, а не сервис:
 
 ## 🚀 Быстрый старт
 
+Разработка идёт в `main`. Там находятся документация, тесты и инструменты разработчика. Для установки используйте стабильные исходники из `release/2.0` или готовую сборку из `dist`. См. [тестирование](docs/testing.md) и [установку](docs/installation-and-updating.md).
+
 ### Установка
 
 На **PHP ≥ 8.1** установите **Intervention Image v3** через Composer внутри папки `iar/` для включения основного движка (`src/`). На **PHP 7.0–8.0** или без Composer `index.php` автоматически использует встроенный движок на чистом GD (`legacy.php`).
@@ -62,7 +64,7 @@ cd iar && ./update.sh
 **Способ Б — из исходников через Git + Composer:**
 
 ```bash
-git clone https://github.com/sergey0002/iar.git
+git clone --branch release/2.0 https://github.com/sergey0002/iar.git
 cd iar
 composer install --no-dev --optimize-autoloader
 ```

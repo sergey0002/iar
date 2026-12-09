@@ -119,6 +119,10 @@ function it_payload(string $root, array $scenario, int $stepIndex, string $site,
         }
         copy($entry, $dir . '/index.php');
         copy(dirname($entry) . '/legacy.php', $dir . '/legacy.php');
+        if (!is_dir($dir . '/src')) {
+            mkdir($dir . '/src', 0777, true);
+        }
+        copy(dirname($entry) . '/src/ImagePath.php', $dir . '/src/ImagePath.php');
         $entry = $dir . '/index.php';
         $noAutoload = true;
     }

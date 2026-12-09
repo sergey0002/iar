@@ -31,14 +31,13 @@ Options -Indexes
     # на него ведёт редирект redirect_to_cache.
     RewriteRule ^(log|vendor|src|docs|tests|tools)(/|$) - [F]
 
-    # Существующий файл кеша отдаёт сам Apache (без PHP)
-    RewriteCond %{REQUEST_FILENAME} -f
+    # Файлы из cache/ обслуживает Apache.
     RewriteRule ^cache/ - [L]
 
-    # Изображения — через index.php.
-    # [B] экранирует backreference: имена с '&' больше не ломаются (B-12).
-    RewriteCond $1 !^cache/
-    RewriteRule ^(.*)\.(jpg|jpeg|png|gif|webp|avif|svg)$ index.php?name=$1.$2 [L,QSA,NC,B]
+    # Передаём имя PHP отдельно от query-строки.
+    RewriteRule ^[\s\S]*\.(jpg|jpeg|png|gif|webp|avif|svg)$ - [NC,E=IAR_IMAGE_NAME:$0]
+    RewriteCond %{ENV:IAR_IMAGE_NAME} !^$
+    RewriteRule ^ index.php [L]
 </IfModule>
 
 # ============================================================

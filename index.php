@@ -352,7 +352,7 @@ function serveFile(string $path, string $ext, array $config, bool $isCacheHit = 
 	// ============================================================
 	if ($shouldRedirect && !$disableCache) {
 		$scriptPath = dirname($_SERVER['SCRIPT_NAME']);
-		$cacheUrlPath = rtrim($scriptPath, '/\\') . '/cache/' . basename($path);
+		$cacheUrlPath = rtrim($scriptPath, '/\\') . '/cache/' . rawurlencode(basename($path));
 
 		// В статичном режиме можно смело давать 301 (Permanent), иначе 302 (Found)
 		$redirectCode = ($config['static_mode'] ?? false) ? 301 : 302;

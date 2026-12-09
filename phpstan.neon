@@ -1,0 +1,25 @@
+parameters:
+    level: 6
+    paths:
+        - src
+        - index.php
+    treatPhpDocTypesAsCertain: false
+    scanFiles:
+        - legacy.php
+    ignoreErrors:
+        # Входящие массивы ($_GET, $_SERVER, query, post) содержат значения
+        # смешанных типов; детальная типизация каждого ключа не даёт пользы.
+        # В PHPStan 1.x это отключалось ключом checkMissingIterableValueType.
+        -
+            identifier: missingType.iterableValue
+        # Выбор движка по версии PHP — рантайм-проверка: на версии анализа
+        # сравнение константно, но на других серверах оно значимо.
+        -
+            identifier: smaller.alwaysFalse
+            path: index.php
+        # На 32-битном PHP сдвиги в старшие байты длины PNG-чанка могут
+        # дать отрицательное значение; проверка нужна, хотя на 64-битном
+        # анализаторе она выглядит недостижимой.
+        -
+            identifier: smaller.alwaysFalse
+            path: src/Domain/ImageOptimizer.php

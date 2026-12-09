@@ -22,8 +22,9 @@
 
     # Все запросы к изображениям (кроме папки кеша) — через index.php. 
     # Правило работает относительно текущей директории файла .htaccess
+    # [B] экранирует имя файла при подстановке в query-строку.
     RewriteCond $1 !^cache/
-    RewriteRule ^(.*)\.(jpg|jpeg|png|gif|webp|avif|svg)$ index.php?name=$1.$2 [L,QSA,NC]
+    RewriteRule ^(.*)\.(jpg|jpeg|png|gif|webp|avif|svg)$ index.php?name=$1.$2 [L,QSA,NC,B]
 
 </IfModule>
 
